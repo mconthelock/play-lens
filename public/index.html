@@ -1,0 +1,1613 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlayLens — Visual Data-Driven Test Runner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', 'Courier New', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #334155 #0f172a;
+    }
+    *::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    *::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    *::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    .tab-btn[aria-selected="true"] {
+      color: #f8fafc;
+      border-bottom-color: #38bdf8;
+      background-color: rgba(30, 41, 59, 0.7);
+    }
+    .case-chevron {
+      transition: transform 0.15s ease;
+    }
+    .case-collapsed .case-chevron {
+      transform: rotate(-90deg);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-200 h-screen flex flex-col overflow-hidden select-none">
+  <!-- Top Control Bar -->
+  <header class="bg-slate-900 border-b border-slate-800 px-4 py-2.5 flex flex-col gap-2 shrink-0">
+    <!-- Row 1: Brand, Target URL, Excel Upload, SlowMo, Run/Stop, Connection Status -->
+    <div class="flex flex-wrap items-center gap-2.5">
+      <!-- Brand -->
+      <div class="flex items-center gap-2 mr-1">
+        <div class="w-7 h-7 rounded-md bg-sky-500/15 border border-sky-500/40 flex items-center justify-center text-sky-400 font-bold text-sm">
+          PL
+        </div>
+        <div class="leading-tight">
+          <h1 class="text-sm font-semibold text-slate-100 tracking-tight">PlayLens</h1>
+          <p class="text-[10px] text-slate-400">Visual Test Runner</p>
+        </div>
+      </div>
+
+      <!-- Target URL -->
+      <div class="flex-1 min-w-[220px] flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1.5 focus-within:border-sky-500 transition-colors">
+        <span class="text-[11px] font-medium text-slate-400 mr-2 shrink-0">URL</span>
+        <input
+          id="target-url"
+          type="url"
+          placeholder="https://example.internal/form"
+          class="w-full bg-transparent text-xs text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+        />
+      </div>
+
+      <!-- Scan Form to Excel -->
+      <button
+        id="btn-scan"
+        type="button"
+        title="Scan form elements at Target URL and download a 2-sheet Excel template"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white shadow-sm transition-colors cursor-pointer shrink-0"
+      >
+        <span>Scan Form &rarr; Excel</span>
+      </button>
+
+      <!-- Excel File Input + Download Sample -->
+      <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-700/80 rounded-md px-2 py-1">
+        <label for="excel-file" class="text-[11px] font-medium text-slate-400 shrink-0 cursor-pointer">Excel</label>
+        <input
+          id="excel-file"
+          type="file"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          class="text-xs text-slate-300 max-w-[195px] file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-[11px] file:font-medium file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700 cursor-pointer"
+        />
+        <a
+          id="download-sample"
+          href="./api/test-runner/sample"
+          download="playlens-sample.xlsx"
+          title="Download 2-sheet sample Excel template"
+          class="text-[11px] text-sky-400 hover:text-sky-300 underline underline-offset-2 shrink-0 pl-1 border-l border-slate-800"
+        >
+          Sample .xlsx
+        </a>
+      </div>
+
+      <!-- SlowMo Dropdown -->
+      <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1.5">
+        <label for="slow-mo" class="text-[11px] font-medium text-slate-400 shrink-0">SlowMo</label>
+        <select
+          id="slow-mo"
+          class="bg-slate-950 text-xs text-slate-100 focus:outline-none cursor-pointer"
+        >
+          <option value="0">0ms</option>
+          <option value="300" selected>300ms</option>
+          <option value="800">800ms</option>
+          <option value="1500">1500ms</option>
+        </select>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="flex items-center gap-2">
+        <button
+          id="btn-run"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-900/50 disabled:text-emerald-400/50 disabled:cursor-not-allowed text-white shadow-sm transition-colors cursor-pointer"
+        >
+          <span>&#9654;</span>
+          <span>Run Test</span>
+        </button>
+        <button
+          id="btn-stop"
+          type="button"
+          disabled
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white shadow-sm transition-colors cursor-pointer"
+        >
+          <span>&#9632;</span>
+          <span>Stop</span>
+        </button>
+      </div>
+
+      <!-- Connection Status Badge -->
+      <div
+        id="connection-badge"
+        title="Socket.IO connection status"
+        class="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30"
+      >
+        <span id="connection-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="connection-text">Connecting...</span>
+      </div>
+    </div>
+
+    <!-- Row 2: Session Controls + Inline Alert/Toast -->
+    <div class="flex flex-wrap items-center gap-2.5 pt-1 border-t border-slate-800/80">
+      <!-- Load Session -->
+      <div class="flex items-center gap-1.5">
+        <label for="session-select" class="text-[11px] font-medium text-slate-400">Load Session</label>
+        <select
+          id="session-select"
+          class="bg-slate-950 border border-slate-700/80 rounded-md px-2 py-1 text-xs text-slate-200 min-w-[165px] focus:outline-none focus:border-sky-500 cursor-pointer"
+        >
+          <option value="">-- None (Fresh Browser) --</option>
+        </select>
+        <button
+          id="btn-refresh-sessions"
+          type="button"
+          title="Refresh saved sessions"
+          class="px-2 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
+        >
+          Refresh
+        </button>
+        <button
+          id="btn-delete-session"
+          type="button"
+          disabled
+          title="Delete selected session"
+          class="px-2 py-1 rounded-md text-[11px] bg-rose-950/70 hover:bg-rose-900/80 disabled:bg-slate-800/70 disabled:text-slate-500 disabled:border-slate-800 disabled:cursor-not-allowed text-rose-300 border border-rose-800/60 transition-colors cursor-pointer"
+        >
+          Delete
+        </button>
+      </div>
+
+      <!-- Save Session As -->
+      <div class="flex items-center gap-1.5">
+        <label for="save-session-as" class="text-[11px] font-medium text-slate-400">Save Session As</label>
+        <input
+          id="save-session-as"
+          type="text"
+          placeholder="e.g. admin-auth"
+          pattern="[a-zA-Z0-9_-]+"
+          title="Letters, numbers, hyphens, and underscores only"
+          class="bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 text-xs text-slate-100 placeholder-slate-500 w-[165px] focus:outline-none focus:border-sky-500 select-text"
+        />
+      </div>
+
+      <!-- Test Files Manager Button -->
+      <div class="flex items-center gap-1.5 pl-2.5 border-l border-slate-800">
+        <button
+          id="btn-test-files"
+          type="button"
+          title="Manage test upload files in storage/uploads/"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
+        >
+          <span>Test Files</span>
+          <span id="badge-test-files" class="px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-slate-950 text-sky-300 border border-slate-700">0</span>
+        </button>
+      </div>
+
+      <!-- Status / Feedback Message -->
+      <div id="status-message" class="ml-auto text-xs text-slate-400 truncate max-w-[420px]"></div>
+    </div>
+  </header>
+
+  <!-- Main Split Workspace -->
+  <main class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+    <!-- Left/Top Pane: Live Preview -->
+    <section class="lg:w-[54%] flex flex-col border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-950 min-h-[260px] lg:min-h-0">
+      <!-- Active Case Banner -->
+      <div class="bg-slate-900/90 border-b border-slate-800 px-3.5 py-2 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="case-banner-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600 shrink-0"></span>
+          <span id="case-banner-text" class="text-xs font-medium text-slate-300 truncate">
+            Idle — Select a Target URL and Excel file to start
+          </span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 text-[11px]">
+          <span id="case-summary-pill" class="hidden px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono"></span>
+          <span id="frame-meta" class="text-slate-500 font-mono">1280&times;720</span>
+        </div>
+      </div>
+
+      <!-- Responsive 16:9 Live Preview Container -->
+      <div class="flex-1 p-3 flex items-center justify-center bg-slate-950 overflow-hidden min-h-0">
+        <div class="relative w-full max-h-full aspect-video bg-black border border-slate-800 rounded-lg overflow-hidden shadow-2xl flex items-center justify-center">
+          <img
+            id="live-screen"
+            alt="Live Playwright Browser Preview"
+            class="hidden w-full h-full object-contain bg-black"
+          />
+          <div id="live-placeholder" class="flex flex-col items-center justify-center text-center px-6 py-8">
+            <div class="w-12 h-12 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 mb-3 text-lg">
+              &#128421;
+            </div>
+            <p class="text-sm font-medium text-slate-300">Live Browser Preview</p>
+            <p class="text-xs text-slate-500 mt-1 max-w-sm">
+              CDP screencast frames will stream here in real time while Playwright executes each Test Case.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right/Bottom Pane: DevTools Inspect Panel -->
+    <section class="lg:w-[46%] flex-1 flex flex-col bg-slate-900/40 min-h-0 overflow-hidden">
+      <!-- Tab Bar -->
+      <nav class="flex items-center border-b border-slate-800 bg-slate-900 px-2 shrink-0" role="tablist">
+        <button
+          id="tab-btn-steps"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          data-tab="steps"
+          class="tab-btn px-3.5 py-2.5 text-xs font-medium text-slate-400 hover:text-slate-200 border-b-2 border-transparent flex items-center gap-2 transition-colors cursor-pointer"
+        >
+          <span>Steps</span>
+          <span id="badge-steps" class="px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-slate-800 text-slate-300">0</span>
+        </button>
+
+        <button
+          id="tab-btn-network"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          data-tab="network"
+          class="tab-btn px-3.5 py-2.5 text-xs font-medium text-slate-400 hover:text-slate-200 border-b-2 border-transparent flex items-center gap-2 transition-colors cursor-pointer"
+        >
+          <span>Network</span>
+          <span id="badge-network" class="px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-slate-800 text-slate-300">0</span>
+        </button>
+
+        <button
+          id="tab-btn-console"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          data-tab="console"
+          class="tab-btn px-3.5 py-2.5 text-xs font-medium text-slate-400 hover:text-slate-200 border-b-2 border-transparent flex items-center gap-2 transition-colors cursor-pointer"
+        >
+          <span>Console</span>
+          <span id="badge-console" class="px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-slate-800 text-slate-300">0</span>
+          <span id="badge-console-errors" class="hidden px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">0 err</span>
+        </button>
+      </nav>
+
+      <!-- Tab Panel 1: Steps -->
+      <div id="panel-steps" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div id="steps-global-alerts" class="hidden px-3 pt-2.5 space-y-1.5 shrink-0"></div>
+        <div id="steps-container" class="flex-1 overflow-y-auto p-3 space-y-2.5 select-text">
+          <div id="steps-empty" class="h-full flex flex-col items-center justify-center text-center text-slate-500 py-10">
+            <p class="text-xs font-medium text-slate-400">No steps executed yet</p>
+            <p class="text-[11px] text-slate-500 mt-1">Steps will be grouped here under each Test Case header.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Panel 2: Network -->
+      <div id="panel-network" class="hidden flex-1 flex flex-col min-h-0 overflow-hidden">
+        <!-- Network Toolbar -->
+        <div class="px-3 py-2 border-b border-slate-800 bg-slate-900/70 flex items-center gap-2 shrink-0">
+          <input
+            id="network-filter"
+            type="text"
+            placeholder="Filter by URL or method..."
+            class="flex-1 bg-slate-950 border border-slate-700/80 rounded px-2.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500 select-text"
+          />
+          <button
+            id="btn-clear-network"
+            type="button"
+            class="px-2.5 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
+          >
+            Clear
+          </button>
+        </div>
+
+        <!-- Network Table + Split Detail View -->
+        <div class="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <div id="network-table-wrap" class="flex-1 overflow-y-auto min-h-0 select-text">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0 bg-slate-900 text-[11px] text-slate-400 border-b border-slate-800 z-10">
+                <tr>
+                  <th class="py-1.5 px-2.5 font-medium w-[74px]">Time</th>
+                  <th class="py-1.5 px-2 font-medium w-[62px]">Method</th>
+                  <th class="py-1.5 px-2 font-medium w-[62px]">Status</th>
+                  <th class="py-1.5 px-2.5 font-medium">URL</th>
+                </tr>
+              </thead>
+              <tbody id="network-tbody" class="divide-y divide-slate-800/70 font-mono text-[11px]"></tbody>
+            </table>
+            <div id="network-empty" class="py-12 text-center text-xs text-slate-500">
+              No XHR, Fetch, or Document requests captured yet.
+            </div>
+          </div>
+
+          <!-- Network Detail Split View -->
+          <div id="network-detail" class="hidden h-[48%] border-t-2 border-slate-700 bg-slate-950 flex flex-col min-h-[180px] shrink-0">
+            <div class="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+              <div id="network-detail-header" class="text-[11px] font-mono text-slate-200 truncate select-text"></div>
+              <button
+                id="btn-close-network-detail"
+                type="button"
+                class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer shrink-0"
+              >
+                Close
+              </button>
+            </div>
+            <div class="flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-800 min-h-0 overflow-hidden">
+              <div class="flex flex-col min-h-0 overflow-hidden">
+                <div class="px-3 py-1 bg-slate-900/60 border-b border-slate-800 text-[10px] font-semibold uppercase tracking-wider text-slate-400 shrink-0">
+                  Request Payload
+                </div>
+                <pre id="network-detail-req" class="flex-1 overflow-auto p-2.5 text-[11px] font-mono text-slate-300 whitespace-pre-wrap break-all select-text"></pre>
+              </div>
+              <div class="flex flex-col min-h-0 overflow-hidden">
+                <div class="px-3 py-1 bg-slate-900/60 border-b border-slate-800 flex items-center justify-between shrink-0">
+                  <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Response Body</span>
+                  <span id="network-detail-truncated" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">Truncated (5,000 chars)</span>
+                </div>
+                <pre id="network-detail-res" class="flex-1 overflow-auto p-2.5 text-[11px] font-mono text-slate-300 whitespace-pre-wrap break-all select-text"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Panel 3: Console -->
+      <div id="panel-console" class="hidden flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div class="px-3 py-2 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between gap-2 shrink-0">
+          <span class="text-[11px] text-slate-400">Browser console output &amp; uncaught page errors</span>
+          <button
+            id="btn-clear-console"
+            type="button"
+            class="px-2.5 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
+          >
+            Clear
+          </button>
+        </div>
+        <div id="console-container" class="flex-1 overflow-y-auto p-2.5 font-mono text-[11px] space-y-1 bg-slate-950/70 select-text">
+          <div id="console-empty" class="py-12 text-center font-sans text-xs text-slate-500">
+            No console messages captured yet.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Test Files Modal -->
+  <div
+    id="test-files-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="test-files-modal-title"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"
+  >
+    <div class="w-full max-w-xl bg-slate-900 border border-slate-700 rounded-lg shadow-2xl flex flex-col max-h-[82vh] overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div>
+          <h2 id="test-files-modal-title" class="text-sm font-semibold text-slate-100">Test Files</h2>
+          <p class="text-[11px] text-slate-400">Shared attachments in <code class="font-mono text-sky-300">storage/uploads/</code> for <code class="font-mono text-sky-300">upload</code> steps</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button
+            id="btn-refresh-test-files"
+            type="button"
+            class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
+          >
+            Refresh
+          </button>
+          <button
+            id="btn-close-test-files"
+            type="button"
+            aria-label="Close Test Files modal"
+            class="px-2.5 py-1 rounded text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <!-- Upload Form Bar -->
+      <div class="px-4 py-3 border-b border-slate-800 bg-slate-950/60 flex flex-wrap items-center gap-2 shrink-0">
+        <input
+          id="upload-asset-input"
+          type="file"
+          class="flex-1 min-w-[200px] text-xs text-slate-300 file:mr-2.5 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-[11px] file:font-medium file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700 cursor-pointer"
+        />
+        <button
+          id="btn-upload-asset"
+          type="button"
+          class="px-3 py-1.5 rounded-md text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white transition-colors cursor-pointer shrink-0"
+        >
+          Upload File
+        </button>
+      </div>
+
+      <!-- Feedback Banner -->
+      <div id="test-files-feedback" class="hidden px-4 py-2 text-xs border-b border-slate-800 shrink-0"></div>
+
+      <!-- File List -->
+      <div id="test-files-list" class="flex-1 overflow-y-auto divide-y divide-slate-800/80 min-h-[160px] select-text">
+        <div class="py-10 text-center text-xs text-slate-500">Loading files...</div>
+      </div>
+
+      <!-- Modal Footer Hint -->
+      <div class="px-4 py-2 border-t border-slate-800 bg-slate-950/50 text-[11px] text-slate-400 shrink-0">
+        Tip: Copy a filename into your Excel <code class="font-mono text-slate-300">TestCases</code> column. Separate multiple files with commas (e.g. <code class="font-mono text-slate-300">a.pdf, b.jpg</code>).
+      </div>
+    </div>
+  </div>
+
+  <!-- Relative Socket.IO Client Path (works under / and /playlens/) -->
+  <script src="./socket.io/socket.io.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      // ---------- Utilities ----------
+      function escapeHtml(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatTime(isoString) {
+        try {
+          const d = isoString ? new Date(isoString) : new Date();
+          if (Number.isNaN(d.getTime())) return '--:--:--';
+          return d.toLocaleTimeString('en-GB', { hour12: false });
+        } catch {
+          return '--:--:--';
+        }
+      }
+
+      function prettyPrintBody(raw) {
+        if (raw === null || raw === undefined || raw === '') {
+          return '(empty)';
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          return JSON.stringify(parsed, null, 2);
+        } catch {
+          return String(raw);
+        }
+      }
+
+      function isNearBottom(el, threshold = 80) {
+        return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
+      }
+
+      function formatBytes(bytes) {
+        if (typeof bytes !== 'number' || Number.isNaN(bytes) || bytes < 0) return '0 B';
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      }
+
+      async function copyTextToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        document.execCommand('copy');
+        textarea.remove();
+      }
+
+      // ---------- DOM References ----------
+      const elTargetUrl = document.getElementById('target-url');
+      const elBtnScan = document.getElementById('btn-scan');
+      const elExcelFile = document.getElementById('excel-file');
+      const elSlowMo = document.getElementById('slow-mo');
+      const elBtnRun = document.getElementById('btn-run');
+      const elBtnStop = document.getElementById('btn-stop');
+      const elConnBadge = document.getElementById('connection-badge');
+      const elConnDot = document.getElementById('connection-dot');
+      const elConnText = document.getElementById('connection-text');
+
+      const elSessionSelect = document.getElementById('session-select');
+      const elBtnRefreshSessions = document.getElementById('btn-refresh-sessions');
+      const elBtnDeleteSession = document.getElementById('btn-delete-session');
+      const elSaveSessionAs = document.getElementById('save-session-as');
+      const elStatusMessage = document.getElementById('status-message');
+
+      const elCaseBannerDot = document.getElementById('case-banner-dot');
+      const elCaseBannerText = document.getElementById('case-banner-text');
+      const elCaseSummaryPill = document.getElementById('case-summary-pill');
+      const elFrameMeta = document.getElementById('frame-meta');
+      const elLiveScreen = document.getElementById('live-screen');
+      const elLivePlaceholder = document.getElementById('live-placeholder');
+
+      const tabButtons = document.querySelectorAll('.tab-btn');
+      const panelSteps = document.getElementById('panel-steps');
+      const panelNetwork = document.getElementById('panel-network');
+      const panelConsole = document.getElementById('panel-console');
+
+      const elBadgeSteps = document.getElementById('badge-steps');
+      const elBadgeNetwork = document.getElementById('badge-network');
+      const elBadgeConsole = document.getElementById('badge-console');
+      const elBadgeConsoleErrors = document.getElementById('badge-console-errors');
+
+      const elStepsGlobalAlerts = document.getElementById('steps-global-alerts');
+      const elStepsContainer = document.getElementById('steps-container');
+      const elStepsEmpty = document.getElementById('steps-empty');
+
+      const elNetworkFilter = document.getElementById('network-filter');
+      const elBtnClearNetwork = document.getElementById('btn-clear-network');
+      const elNetworkTableWrap = document.getElementById('network-table-wrap');
+      const elNetworkTbody = document.getElementById('network-tbody');
+      const elNetworkEmpty = document.getElementById('network-empty');
+      const elNetworkDetail = document.getElementById('network-detail');
+      const elNetworkDetailHeader = document.getElementById('network-detail-header');
+      const elNetworkDetailReq = document.getElementById('network-detail-req');
+      const elNetworkDetailRes = document.getElementById('network-detail-res');
+      const elNetworkDetailTruncated = document.getElementById('network-detail-truncated');
+      const elBtnCloseNetworkDetail = document.getElementById('btn-close-network-detail');
+
+      const elBtnClearConsole = document.getElementById('btn-clear-console');
+      const elConsoleContainer = document.getElementById('console-container');
+      const elConsoleEmpty = document.getElementById('console-empty');
+
+      const elBtnTestFiles = document.getElementById('btn-test-files');
+      const elBadgeTestFiles = document.getElementById('badge-test-files');
+      const elTestFilesModal = document.getElementById('test-files-modal');
+      const elBtnRefreshTestFiles = document.getElementById('btn-refresh-test-files');
+      const elBtnCloseTestFiles = document.getElementById('btn-close-test-files');
+      const elUploadAssetInput = document.getElementById('upload-asset-input');
+      const elBtnUploadAsset = document.getElementById('btn-upload-asset');
+      const elTestFilesFeedback = document.getElementById('test-files-feedback');
+      const elTestFilesList = document.getElementById('test-files-list');
+
+      // ---------- Application State ----------
+      const state = {
+        activeTab: 'steps',
+        isRunning: false,
+        pendingSaveSessionAs: '',
+        cases: new Map(), // caseId -> { caseId, caseName, index, total, status, errorCount, collapsed, steps: Map<stepKey, payload> }
+        totalSteps: 0,
+        networkItems: [],
+        selectedNetworkId: null,
+        consoleCount: 0,
+        consoleErrorCount: 0,
+        frameCount: 0,
+      };
+
+      // ---------- Status & Banner Helpers ----------
+      function setStatusMessage(text, tone = 'info') {
+        const toneClasses = {
+          info: 'text-slate-400',
+          success: 'text-emerald-400',
+          warning: 'text-amber-400',
+          error: 'text-rose-400',
+        };
+        elStatusMessage.className = `ml-auto text-xs truncate max-w-[420px] ${toneClasses[tone] || toneClasses.info}`;
+        elStatusMessage.textContent = text;
+        elStatusMessage.title = text;
+      }
+
+      function setRunningUI(running) {
+        state.isRunning = running;
+        elBtnRun.disabled = running || !socket.connected;
+        elBtnStop.disabled = !running;
+      }
+
+      function updateConnectionBadge(status, label) {
+        if (status === 'connected') {
+          elConnBadge.className = 'ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30';
+          elConnDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        } else if (status === 'disconnected') {
+          elConnBadge.className = 'ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-rose-500/10 text-rose-300 border border-rose-500/30';
+          elConnDot.className = 'w-2 h-2 rounded-full bg-rose-400';
+        } else {
+          elConnBadge.className = 'ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30';
+          elConnDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        }
+        elConnText.textContent = label;
+      }
+
+      function updateCaseBanner(text, tone = 'idle') {
+        const dotColors = {
+          idle: 'bg-slate-600',
+          running: 'bg-sky-400 animate-pulse',
+          passed: 'bg-emerald-400',
+          failed: 'bg-rose-400',
+          stopped: 'bg-amber-400',
+        };
+        elCaseBannerDot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${dotColors[tone] || dotColors.idle}`;
+        elCaseBannerText.textContent = text;
+      }
+
+      function updateCaseSummaryPill() {
+        if (state.cases.size === 0) {
+          elCaseSummaryPill.classList.add('hidden');
+          return;
+        }
+        let passed = 0;
+        let failed = 0;
+        state.cases.forEach((c) => {
+          if (c.status === 'passed') passed += 1;
+          if (c.status === 'failed') failed += 1;
+        });
+        elCaseSummaryPill.classList.remove('hidden');
+        elCaseSummaryPill.textContent = `Pass: ${passed} | Fail: ${failed}`;
+      }
+
+      // ---------- Tabs ----------
+      function switchTab(tabName) {
+        state.activeTab = tabName;
+        tabButtons.forEach((btn) => {
+          btn.setAttribute('aria-selected', btn.dataset.tab === tabName ? 'true' : 'false');
+        });
+        panelSteps.classList.toggle('hidden', tabName !== 'steps');
+        panelNetwork.classList.toggle('hidden', tabName !== 'network');
+        panelConsole.classList.toggle('hidden', tabName !== 'console');
+      }
+
+      tabButtons.forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      // ---------- Reset Workspace Before New Run ----------
+      function clearWorkspace() {
+        state.cases.clear();
+        state.totalSteps = 0;
+        state.networkItems = [];
+        state.selectedNetworkId = null;
+        state.consoleCount = 0;
+        state.consoleErrorCount = 0;
+        state.frameCount = 0;
+
+        elBadgeSteps.textContent = '0';
+        elBadgeNetwork.textContent = '0';
+        elBadgeConsole.textContent = '0';
+        elBadgeConsoleErrors.classList.add('hidden');
+        elBadgeConsoleErrors.textContent = '0 err';
+
+        elStepsGlobalAlerts.innerHTML = '';
+        elStepsGlobalAlerts.classList.add('hidden');
+        elStepsContainer.innerHTML = '';
+        elStepsContainer.appendChild(elStepsEmpty);
+        elStepsEmpty.classList.remove('hidden');
+
+        elNetworkTbody.innerHTML = '';
+        elNetworkEmpty.classList.remove('hidden');
+        elNetworkDetail.classList.add('hidden');
+
+        elConsoleContainer.innerHTML = '';
+        elConsoleContainer.appendChild(elConsoleEmpty);
+        elConsoleEmpty.classList.remove('hidden');
+
+        elLiveScreen.classList.add('hidden');
+        elLiveScreen.removeAttribute('src');
+        elLivePlaceholder.classList.remove('hidden');
+        elFrameMeta.textContent = '1280×720';
+        elCaseSummaryPill.classList.add('hidden');
+      }
+
+      // ---------- Steps Tab Rendering ----------
+      function getCaseBadgeHtml(status, errorCount) {
+        if (status === 'passed') {
+          return '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PASSED</span>';
+        }
+        if (status === 'failed') {
+          const suffix = errorCount ? ` (${escapeHtml(errorCount)})` : '';
+          return `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">FAILED${suffix}</span>`;
+        }
+        if (status === 'skipped') {
+          return '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-700/60 text-slate-300 border border-slate-600/50">SKIPPED</span>';
+        }
+        return '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 animate-pulse">RUNNING</span>';
+      }
+
+      function getStepBadgeHtml(status) {
+        switch (status) {
+          case 'running':
+            return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30">RUNNING</span>';
+          case 'success':
+            return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">PASS</span>';
+          case 'error':
+            return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">ERROR</span>';
+          case 'skipped':
+            return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-700/70 text-slate-300 border border-slate-600/50">SKIP</span>';
+          case 'stopped':
+            return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">STOPPED</span>';
+          default:
+            return `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300">${escapeHtml(status)}</span>`;
+        }
+      }
+
+      function ensureCaseCard(caseId, caseName, index, total, status, errorCount) {
+        elStepsEmpty.classList.add('hidden');
+        let caseEntry = state.cases.get(caseId);
+        if (!caseEntry) {
+          const cardEl = document.createElement('div');
+          cardEl.className = 'border border-slate-800 rounded-lg bg-slate-900/80 overflow-hidden';
+          cardEl.dataset.caseId = caseId;
+
+          const headerBtn = document.createElement('button');
+          headerBtn.type = 'button';
+          headerBtn.className = 'w-full px-3 py-2 bg-slate-900 hover:bg-slate-800/80 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer';
+
+          const bodyWrap = document.createElement('div');
+          bodyWrap.className = 'border-t border-slate-800 overflow-x-auto';
+          bodyWrap.innerHTML = `
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-950/60 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-1.5 px-2 font-medium w-[38px]">#</th>
+                  <th class="py-1.5 px-2 font-medium w-[70px]">Action</th>
+                  <th class="py-1.5 px-2 font-medium">Selector</th>
+                  <th class="py-1.5 px-2 font-medium">Value</th>
+                  <th class="py-1.5 px-2 font-medium w-[78px] text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/70"></tbody>
+            </table>
+          `;
+
+          headerBtn.addEventListener('click', () => {
+            caseEntry.collapsed = !caseEntry.collapsed;
+            cardEl.classList.toggle('case-collapsed', caseEntry.collapsed);
+            bodyWrap.classList.toggle('hidden', caseEntry.collapsed);
+          });
+
+          cardEl.appendChild(headerBtn);
+          cardEl.appendChild(bodyWrap);
+          elStepsContainer.appendChild(cardEl);
+
+          caseEntry = {
+            caseId,
+            caseName: caseName || caseId,
+            index: index || state.cases.size + 1,
+            total: total || state.cases.size + 1,
+            status: status || 'running',
+            errorCount: errorCount || 0,
+            collapsed: false,
+            cardEl,
+            headerBtn,
+            tbodyEl: bodyWrap.querySelector('tbody'),
+            steps: new Map(),
+          };
+          state.cases.set(caseId, caseEntry);
+        } else {
+          if (caseName) caseEntry.caseName = caseName;
+          if (index) caseEntry.index = index;
+          if (total) caseEntry.total = total;
+          if (status) caseEntry.status = status;
+          if (errorCount !== undefined) caseEntry.errorCount = errorCount;
+        }
+
+        const progressLabel = caseEntry.index && caseEntry.total
+          ? `<span class="text-[10px] font-mono text-slate-500">${escapeHtml(caseEntry.index)}/${escapeHtml(caseEntry.total)}</span>`
+          : '';
+
+        caseEntry.headerBtn.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="case-chevron text-slate-400 text-[10px] shrink-0">&#9660;</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 font-mono text-[11px] font-semibold shrink-0">${escapeHtml(caseEntry.caseId)}</span>
+            <span class="text-xs font-medium text-slate-200 truncate">${escapeHtml(caseEntry.caseName)}</span>
+            ${progressLabel}
+          </div>
+          <div class="shrink-0">${getCaseBadgeHtml(caseEntry.status, caseEntry.errorCount)}</div>
+        `;
+
+        return caseEntry;
+      }
+
+      function appendGlobalStepAlert(text, tone = 'error') {
+        elStepsGlobalAlerts.classList.remove('hidden');
+        const box = document.createElement('div');
+        const cls = tone === 'warning'
+          ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+          : 'bg-rose-500/10 border-rose-500/30 text-rose-300';
+        box.className = `px-3 py-2 rounded-md border text-xs font-mono break-words select-text ${cls}`;
+        box.textContent = text;
+        elStepsGlobalAlerts.appendChild(box);
+      }
+
+      function upsertStepRow(payload) {
+        const caseId = payload.caseId || 'GENERAL';
+        const caseEntry = ensureCaseCard(
+          caseId,
+          caseId === 'GENERAL' ? 'Execution Events' : caseId,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+        );
+
+        const stepKey = payload.row !== undefined && payload.row !== null
+          ? `row-${payload.row}-${payload.action || ''}`
+          : `misc-${caseEntry.steps.size + 1}`;
+
+        const shouldAutoScroll = state.activeTab === 'steps' && isNearBottom(elStepsContainer);
+
+        let tr = caseEntry.steps.get(stepKey);
+        if (!tr) {
+          tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-800/40 align-top';
+          caseEntry.tbodyEl.appendChild(tr);
+          caseEntry.steps.set(stepKey, tr);
+          state.totalSteps += 1;
+          elBadgeSteps.textContent = String(state.totalSteps);
+        }
+
+        const stepNum = payload.row !== undefined && payload.row !== null ? payload.row : '-';
+        const actionText = payload.action || '-';
+        const selectorText = payload.selector || '';
+        const descText = payload.description && payload.description !== `${actionText} ${selectorText}`.trim()
+          ? `<div class="text-[10px] text-slate-400 font-sans mt-0.5">${escapeHtml(payload.description)}</div>`
+          : '';
+        const valueText = payload.value !== undefined && payload.value !== null && payload.value !== ''
+          ? escapeHtml(payload.value)
+          : '<span class="text-slate-600">—</span>';
+        const errorBlock = payload.error
+          ? `<div class="mt-1 px-2 py-1 rounded bg-rose-950/70 border border-rose-800/60 text-rose-300 text-[11px] font-mono whitespace-pre-wrap break-words">${escapeHtml(payload.error)}</div>`
+          : (payload.status === 'skipped' && payload.message
+            ? `<div class="mt-0.5 text-[10px] text-slate-400 italic">${escapeHtml(payload.message)}</div>`
+            : '');
+
+        tr.innerHTML = `
+          <td class="py-1.5 px-2 font-mono text-[11px] text-slate-400">${escapeHtml(stepNum)}</td>
+          <td class="py-1.5 px-2 font-mono text-[11px] text-sky-300">${escapeHtml(actionText)}</td>
+          <td class="py-1.5 px-2 font-mono text-[11px] text-slate-200 break-all">
+            <div>${escapeHtml(selectorText)}</div>
+            ${descText}
+            ${errorBlock}
+          </td>
+          <td class="py-1.5 px-2 font-mono text-[11px] text-slate-300 break-all">${valueText}</td>
+          <td class="py-1.5 px-2 text-right whitespace-nowrap">${getStepBadgeHtml(payload.status)}</td>
+        `;
+
+        if (shouldAutoScroll) {
+          elStepsContainer.scrollTop = elStepsContainer.scrollHeight;
+        }
+      }
+
+      // ---------- Network Tab Rendering ----------
+      function getStatusColorClass(status) {
+        if (status >= 200 && status < 300) return 'text-emerald-400';
+        if (status >= 300 && status < 400) return 'text-sky-400';
+        if (status >= 400 && status < 500) return 'text-amber-400';
+        if (status >= 500) return 'text-rose-400';
+        return 'text-slate-400';
+      }
+
+      function matchesNetworkFilter(item, query) {
+        if (!query) return true;
+        const q = query.toLowerCase();
+        return (
+          (item.url && item.url.toLowerCase().includes(q)) ||
+          (item.method && item.method.toLowerCase().includes(q)) ||
+          String(item.status || '').includes(q)
+        );
+      }
+
+      function createNetworkRowElement(item) {
+        const tr = document.createElement('tr');
+        const isSelected = state.selectedNetworkId === item.id;
+        tr.dataset.netId = item.id;
+        tr.className = `cursor-pointer transition-colors ${isSelected ? 'bg-sky-500/20' : 'hover:bg-slate-800/60'}`;
+
+        tr.innerHTML = `
+          <td class="py-1.5 px-2.5 text-slate-400 whitespace-nowrap">${escapeHtml(formatTime(item.timestamp))}</td>
+          <td class="py-1.5 px-2 font-semibold text-slate-200 whitespace-nowrap">${escapeHtml(item.method)}</td>
+          <td class="py-1.5 px-2 font-semibold whitespace-nowrap ${getStatusColorClass(item.status)}">${escapeHtml(item.status)}</td>
+          <td class="py-1.5 px-2.5 text-slate-300 truncate max-w-[320px]" title="${escapeHtml(item.url)}">${escapeHtml(item.url)}</td>
+        `;
+
+        tr.addEventListener('click', () => openNetworkDetail(item));
+        return tr;
+      }
+
+      function renderNetworkTable() {
+        const query = elNetworkFilter.value.trim();
+        elNetworkTbody.innerHTML = '';
+        let visibleCount = 0;
+
+        for (const item of state.networkItems) {
+          if (!matchesNetworkFilter(item, query)) continue;
+          elNetworkTbody.appendChild(createNetworkRowElement(item));
+          visibleCount += 1;
+        }
+
+        elNetworkEmpty.classList.toggle('hidden', visibleCount > 0);
+      }
+
+      function appendNetworkItem(item) {
+        const shouldAutoScroll = state.activeTab === 'network' && isNearBottom(elNetworkTableWrap);
+        state.networkItems.push(item);
+        elBadgeNetwork.textContent = String(state.networkItems.length);
+
+        const query = elNetworkFilter.value.trim();
+        if (matchesNetworkFilter(item, query)) {
+          elNetworkEmpty.classList.add('hidden');
+          elNetworkTbody.appendChild(createNetworkRowElement(item));
+          if (shouldAutoScroll) {
+            elNetworkTableWrap.scrollTop = elNetworkTableWrap.scrollHeight;
+          }
+        }
+      }
+
+      function openNetworkDetail(item) {
+        state.selectedNetworkId = item.id;
+        elNetworkTbody.querySelectorAll('tr').forEach((row) => {
+          const active = row.dataset.netId === item.id;
+          row.classList.toggle('bg-sky-500/20', active);
+          row.classList.toggle('hover:bg-slate-800/60', !active);
+        });
+
+        elNetworkDetail.classList.remove('hidden');
+        elNetworkDetailHeader.textContent = `${item.method} ${item.status} ${item.statusText || ''} — ${item.url}`;
+        elNetworkDetailReq.textContent = prettyPrintBody(item.requestPayload);
+        elNetworkDetailRes.textContent = prettyPrintBody(item.responseBody);
+        elNetworkDetailTruncated.classList.toggle('hidden', !item.truncated);
+      }
+
+      elNetworkFilter.addEventListener('input', renderNetworkTable);
+
+      elBtnCloseNetworkDetail.addEventListener('click', () => {
+        state.selectedNetworkId = null;
+        elNetworkDetail.classList.add('hidden');
+        elNetworkTbody.querySelectorAll('tr').forEach((row) => {
+          row.classList.remove('bg-sky-500/20');
+          row.classList.add('hover:bg-slate-800/60');
+        });
+      });
+
+      elBtnClearNetwork.addEventListener('click', () => {
+        state.networkItems = [];
+        state.selectedNetworkId = null;
+        elBadgeNetwork.textContent = '0';
+        elNetworkTbody.innerHTML = '';
+        elNetworkEmpty.classList.remove('hidden');
+        elNetworkDetail.classList.add('hidden');
+      });
+
+      // ---------- Console Tab Rendering ----------
+      function getConsoleStyle(type) {
+        switch (type) {
+          case 'error':
+          case 'pageerror':
+            return {
+              row: 'bg-rose-950/35 border-rose-800/50 text-rose-200',
+              badge: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
+              label: type === 'pageerror' ? 'PAGEERR' : 'ERROR',
+            };
+          case 'warning':
+            return {
+              row: 'bg-amber-950/30 border-amber-800/40 text-amber-200',
+              badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+              label: 'WARN',
+            };
+          case 'info':
+            return {
+              row: 'bg-sky-950/20 border-slate-800/80 text-sky-200',
+              badge: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
+              label: 'INFO',
+            };
+          case 'debug':
+            return {
+              row: 'bg-slate-900/40 border-slate-800/80 text-slate-400',
+              badge: 'bg-slate-700/50 text-slate-300 border-slate-600/50',
+              label: 'DEBUG',
+            };
+          default:
+            return {
+              row: 'bg-slate-900/50 border-slate-800/80 text-slate-200',
+              badge: 'bg-slate-800 text-slate-300 border-slate-700',
+              label: 'LOG',
+            };
+        }
+      }
+
+      function appendConsoleItem(payload) {
+        const shouldAutoScroll = state.activeTab === 'console' && isNearBottom(elConsoleContainer);
+        elConsoleEmpty.classList.add('hidden');
+
+        state.consoleCount += 1;
+        elBadgeConsole.textContent = String(state.consoleCount);
+
+        if (payload.type === 'error' || payload.type === 'pageerror') {
+          state.consoleErrorCount += 1;
+          elBadgeConsoleErrors.textContent = `${state.consoleErrorCount} err`;
+          elBadgeConsoleErrors.classList.remove('hidden');
+        }
+
+        const style = getConsoleStyle(payload.type);
+        const line = document.createElement('div');
+        line.className = `px-2.5 py-1.5 rounded border flex items-start gap-2 break-words ${style.row}`;
+
+        const locationHtml = payload.location
+          ? `<div class="text-[10px] text-slate-500 mt-0.5 break-all">${escapeHtml(payload.location)}</div>`
+          : '';
+
+        line.innerHTML = `
+          <span class="text-slate-500 shrink-0">${escapeHtml(formatTime(payload.timestamp))}</span>
+          <span class="px-1.5 py-0.2 rounded border text-[10px] font-semibold shrink-0 ${style.badge}">${escapeHtml(style.label)}</span>
+          <div class="flex-1 min-w-0 whitespace-pre-wrap break-words">
+            <span>${escapeHtml(payload.text)}</span>
+            ${locationHtml}
+          </div>
+        `;
+
+        elConsoleContainer.appendChild(line);
+        if (shouldAutoScroll) {
+          elConsoleContainer.scrollTop = elConsoleContainer.scrollHeight;
+        }
+      }
+
+      elBtnClearConsole.addEventListener('click', () => {
+        state.consoleCount = 0;
+        state.consoleErrorCount = 0;
+        elBadgeConsole.textContent = '0';
+        elBadgeConsoleErrors.classList.add('hidden');
+        elBadgeConsoleErrors.textContent = '0 err';
+        elConsoleContainer.innerHTML = '';
+        elConsoleContainer.appendChild(elConsoleEmpty);
+        elConsoleEmpty.classList.remove('hidden');
+      });
+
+      // ---------- Session API Controls ----------
+      async function loadSessions(selectName) {
+        try {
+          const res = await fetch('./api/test-runner/sessions');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const sessions = await res.json();
+          const currentSelection = selectName !== undefined ? selectName : elSessionSelect.value;
+
+          elSessionSelect.innerHTML = '<option value="">-- None (Fresh Browser) --</option>';
+          for (const s of sessions) {
+            const opt = document.createElement('option');
+            opt.value = s.name;
+            const updated = s.updatedAt ? new Date(s.updatedAt).toLocaleString() : '';
+            opt.textContent = updated ? `${s.name} (${updated})` : s.name;
+            elSessionSelect.appendChild(opt);
+          }
+
+          if (currentSelection && sessions.some((s) => s.name === currentSelection)) {
+            elSessionSelect.value = currentSelection;
+          }
+          elBtnDeleteSession.disabled = !elSessionSelect.value;
+        } catch (err) {
+          setStatusMessage(`Failed to load sessions: ${err.message}`, 'error');
+        }
+      }
+
+      elSessionSelect.addEventListener('change', () => {
+        elBtnDeleteSession.disabled = !elSessionSelect.value;
+      });
+
+      elBtnRefreshSessions.addEventListener('click', () => {
+        void loadSessions();
+      });
+
+      elBtnDeleteSession.addEventListener('click', async () => {
+        const name = elSessionSelect.value;
+        if (!name) return;
+        if (!window.confirm(`Delete saved session "${name}"?`)) return;
+
+        try {
+          const res = await fetch(`./api/test-runner/sessions/${encodeURIComponent(name)}`, {
+            method: 'DELETE',
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.message || `HTTP ${res.status}`);
+          }
+          setStatusMessage(`Deleted session "${name}".`, 'success');
+          await loadSessions('');
+        } catch (err) {
+          setStatusMessage(`Failed to delete session: ${err.message}`, 'error');
+        }
+      });
+
+      // ---------- Dynamic Socket.IO Connection (Apache Subpath Safe) ----------
+      const basePath = window.location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '');
+      const socket = io('/test-runner', { path: `${basePath}/socket.io` });
+
+      socket.on('connect', () => {
+        updateConnectionBadge('connected', `Connected (${socket.id.slice(0, 6)})`);
+        elConnBadge.title = `Socket ID: ${socket.id}`;
+        elBtnRun.disabled = state.isRunning;
+      });
+
+      socket.on('disconnect', (reason) => {
+        updateConnectionBadge('disconnected', `Disconnected (${reason})`);
+        elBtnRun.disabled = true;
+        if (state.isRunning) {
+          setRunningUI(false);
+          updateCaseBanner('Connection lost — test stopped', 'stopped');
+        }
+      });
+
+      socket.on('connect_error', (err) => {
+        updateConnectionBadge('disconnected', 'Connection Error');
+        setStatusMessage(`WebSocket error: ${err.message}`, 'error');
+      });
+
+      // Live Screencast Frame
+      socket.on('live:frame', (payload) => {
+        if (!payload || !payload.image) return;
+        const src = payload.image.startsWith('data:')
+          ? payload.image
+          : `data:image/jpeg;base64,${payload.image}`;
+        elLiveScreen.src = src;
+        if (elLiveScreen.classList.contains('hidden')) {
+          elLiveScreen.classList.remove('hidden');
+          elLivePlaceholder.classList.add('hidden');
+        }
+        state.frameCount += 1;
+        elFrameMeta.textContent = `Frame #${state.frameCount} · ${formatTime(payload.timestamp)}`;
+      });
+
+      // Test Case Progress Event
+      socket.on('inspect:case', (payload) => {
+        if (!payload || !payload.caseId) return;
+        ensureCaseCard(
+          payload.caseId,
+          payload.caseName,
+          payload.index,
+          payload.total,
+          payload.status,
+          payload.errorCount,
+        );
+        updateCaseSummaryPill();
+
+        if (payload.status === 'running') {
+          updateCaseBanner(
+            `Running Case ${payload.index}/${payload.total}: ${payload.caseId} - ${payload.caseName}`,
+            'running',
+          );
+        } else if (payload.status === 'passed') {
+          updateCaseBanner(
+            `Passed Case ${payload.index}/${payload.total}: ${payload.caseId} - ${payload.caseName}`,
+            'passed',
+          );
+        } else if (payload.status === 'failed') {
+          updateCaseBanner(
+            `Failed Case ${payload.index}/${payload.total}: ${payload.caseId} - ${payload.caseName} (${payload.errorCount || 1} error${(payload.errorCount || 1) > 1 ? 's' : ''})`,
+            'failed',
+          );
+        }
+      });
+
+      // Step Execution Event
+      socket.on('inspect:step', (payload) => {
+        if (!payload) return;
+
+        if (payload.status === 'done') {
+          setRunningUI(false);
+          const msg = payload.message || 'Test execution finished';
+          const isStopped = msg.toLowerCase().includes('stopped');
+
+          let failedCases = 0;
+          state.cases.forEach((c) => {
+            if (c.status === 'failed') failedCases += 1;
+          });
+
+          if (isStopped) {
+            updateCaseBanner(msg, 'stopped');
+            setStatusMessage(msg, 'warning');
+          } else if (failedCases > 0) {
+            updateCaseBanner(`Finished with ${failedCases} failed case(s)`, 'failed');
+            setStatusMessage(`Finished with ${failedCases} failed case(s).`, 'error');
+          } else if (state.cases.size > 0) {
+            updateCaseBanner(`All ${state.cases.size} test case(s) passed`, 'passed');
+            setStatusMessage(msg, 'success');
+          } else {
+            updateCaseBanner(msg, 'idle');
+            setStatusMessage(msg, 'info');
+          }
+
+          if (state.pendingSaveSessionAs && !isStopped) {
+            const savedName = state.pendingSaveSessionAs;
+            state.pendingSaveSessionAs = '';
+            void loadSessions(savedName);
+            setStatusMessage(`Test finished. Session "${savedName}" saved.`, 'success');
+          } else {
+            state.pendingSaveSessionAs = '';
+          }
+          return;
+        }
+
+        if (payload.status === 'stopped' && !payload.caseId) {
+          setRunningUI(false);
+          updateCaseBanner(payload.message || 'Test stopped by user', 'stopped');
+          appendGlobalStepAlert(payload.message || 'Test stopped by user', 'warning');
+          setStatusMessage(payload.message || 'Test stopped by user', 'warning');
+          return;
+        }
+
+        if (!payload.caseId && payload.status === 'error') {
+          appendGlobalStepAlert(payload.error || payload.message || 'Unexpected execution error', 'error');
+          setStatusMessage(payload.error || payload.message || 'Execution error', 'error');
+          return;
+        }
+
+        upsertStepRow(payload);
+      });
+
+      // Network Event
+      socket.on('inspect:network', (payload) => {
+        if (!payload) return;
+        appendNetworkItem(payload);
+      });
+
+      // Console Event
+      socket.on('inspect:console', (payload) => {
+        if (!payload) return;
+        appendConsoleItem(payload);
+      });
+
+      // ---------- Run & Stop Handlers ----------
+      elBtnRun.addEventListener('click', async () => {
+        const targetUrl = elTargetUrl.value.trim();
+        const file = elExcelFile.files && elExcelFile.files[0];
+        const saveSessionAs = elSaveSessionAs.value.trim();
+        const sessionName = elSessionSelect.value.trim();
+
+        if (!socket.connected || !socket.id) {
+          setStatusMessage('Not connected to server WebSocket.', 'error');
+          return;
+        }
+        if (!targetUrl) {
+          setStatusMessage('Please enter a Target URL.', 'error');
+          elTargetUrl.focus();
+          return;
+        }
+        if (!file) {
+          setStatusMessage('Please select an Excel (.xlsx) file.', 'error');
+          elExcelFile.focus();
+          return;
+        }
+        if (saveSessionAs && !/^[a-zA-Z0-9_-]+$/.test(saveSessionAs)) {
+          setStatusMessage('Save Session As may only contain letters, numbers, hyphens, and underscores.', 'error');
+          elSaveSessionAs.focus();
+          return;
+        }
+
+        clearWorkspace();
+        setRunningUI(true);
+        state.pendingSaveSessionAs = saveSessionAs;
+        updateCaseBanner('Launching browser and parsing Excel...', 'running');
+        setStatusMessage('Starting test execution...', 'info');
+
+        const formData = new FormData();
+        formData.append('excel', file);
+        formData.append('targetUrl', targetUrl);
+        formData.append('socketId', socket.id);
+        formData.append('slowMo', elSlowMo.value);
+        if (sessionName) formData.append('sessionName', sessionName);
+        if (saveSessionAs) formData.append('saveSessionAs', saveSessionAs);
+
+        try {
+          const res = await fetch('./api/test-runner/run', {
+            method: 'POST',
+            body: formData,
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const errMsg = Array.isArray(errData.message)
+              ? errData.message.join(', ')
+              : (errData.message || `HTTP ${res.status}`);
+            throw new Error(errMsg);
+          }
+        } catch (err) {
+          setRunningUI(false);
+          state.pendingSaveSessionAs = '';
+          updateCaseBanner('Failed to start test', 'failed');
+          appendGlobalStepAlert(`Start failed: ${err.message}`, 'error');
+          setStatusMessage(`Start failed: ${err.message}`, 'error');
+        }
+      });
+
+      elBtnStop.addEventListener('click', async () => {
+        if (!socket.id) return;
+        elBtnStop.disabled = true;
+        setStatusMessage('Stopping test execution...', 'warning');
+
+        try {
+          const res = await fetch('./api/test-runner/stop', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ socketId: socket.id }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.message || `HTTP ${res.status}`);
+          }
+        } catch (err) {
+          setStatusMessage(`Failed to stop test: ${err.message}`, 'error');
+        }
+      });
+
+      // ---------- Scan Form to Excel ----------
+      async function scanForm() {
+        const targetUrl = elTargetUrl.value.trim();
+        const sessionName = elSessionSelect.value.trim();
+
+        if (!targetUrl) {
+          setStatusMessage('Please enter a Target URL before scanning.', 'error');
+          elTargetUrl.focus();
+          return;
+        }
+
+        const originalHtml = elBtnScan.innerHTML;
+        elBtnScan.disabled = true;
+        elBtnScan.textContent = 'Scanning...';
+        setStatusMessage('Scanning form elements...', 'info');
+
+        try {
+          const payload = { targetUrl };
+          if (sessionName) {
+            payload.sessionName = sessionName;
+          }
+
+          const res = await fetch('./api/test-runner/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const errMsg = Array.isArray(errData.message)
+              ? errData.message.join(', ')
+              : (errData.message || `HTTP ${res.status}`);
+            throw new Error(errMsg);
+          }
+
+          const blob = await res.blob();
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = downloadUrl;
+          link.download = 'playlens-scanned-template.xlsx';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(downloadUrl);
+
+          setStatusMessage('Scanned form template downloaded (playlens-scanned-template.xlsx).', 'success');
+        } catch (err) {
+          const msg = `Scan failed: ${err.message}`;
+          setStatusMessage(msg, 'error');
+          window.alert(msg);
+        } finally {
+          elBtnScan.disabled = false;
+          elBtnScan.innerHTML = originalHtml;
+        }
+      }
+
+      elBtnScan.addEventListener('click', () => {
+        void scanForm();
+      });
+
+      // ---------- Test Files Manager (storage/uploads/) ----------
+      function setTestFilesFeedback(text, tone = 'info') {
+        if (!text) {
+          elTestFilesFeedback.classList.add('hidden');
+          elTestFilesFeedback.textContent = '';
+          return;
+        }
+        const toneClasses = {
+          info: 'bg-slate-900 text-slate-300',
+          success: 'bg-emerald-950/60 text-emerald-300',
+          error: 'bg-rose-950/60 text-rose-300',
+        };
+        elTestFilesFeedback.className = `px-4 py-2 text-xs border-b border-slate-800 shrink-0 ${toneClasses[tone] || toneClasses.info}`;
+        elTestFilesFeedback.textContent = text;
+        elTestFilesFeedback.classList.remove('hidden');
+      }
+
+      function openTestFilesModal() {
+        setTestFilesFeedback('');
+        elTestFilesModal.classList.remove('hidden');
+        void loadTestFiles(true);
+      }
+
+      function closeTestFilesModal() {
+        elTestFilesModal.classList.add('hidden');
+      }
+
+      function renderTestFilesList(files) {
+        elBadgeTestFiles.textContent = String(files.length);
+        elTestFilesList.innerHTML = '';
+
+        if (!files.length) {
+          const empty = document.createElement('div');
+          empty.className = 'py-10 text-center text-xs text-slate-500';
+          empty.textContent = 'No test files uploaded yet.';
+          elTestFilesList.appendChild(empty);
+          return;
+        }
+
+        for (const file of files) {
+          const row = document.createElement('div');
+          row.className = 'px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-800/40';
+
+          const info = document.createElement('div');
+          info.className = 'min-w-0 flex-1';
+
+          const nameEl = document.createElement('div');
+          nameEl.className = 'text-xs font-mono text-slate-100 truncate';
+          nameEl.textContent = file.name;
+          nameEl.title = file.name;
+
+          const metaEl = document.createElement('div');
+          metaEl.className = 'text-[11px] text-slate-400 mt-0.5';
+          const updatedStr = file.updatedAt ? new Date(file.updatedAt).toLocaleString() : '';
+          metaEl.textContent = updatedStr
+            ? `${formatBytes(file.size)} · ${updatedStr}`
+            : formatBytes(file.size);
+
+          info.appendChild(nameEl);
+          info.appendChild(metaEl);
+
+          const actions = document.createElement('div');
+          actions.className = 'flex items-center gap-1.5 shrink-0';
+
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition-colors cursor-pointer';
+          copyBtn.textContent = 'Copy Name';
+          copyBtn.addEventListener('click', async () => {
+            try {
+              await copyTextToClipboard(file.name);
+              const prev = copyBtn.textContent;
+              copyBtn.textContent = 'Copied!';
+              setTestFilesFeedback(`Copied "${file.name}" to clipboard.`, 'success');
+              setTimeout(() => {
+                copyBtn.textContent = prev;
+              }, 1200);
+            } catch (err) {
+              setTestFilesFeedback(`Copy failed: ${err.message}`, 'error');
+            }
+          });
+
+          const deleteBtn = document.createElement('button');
+          deleteBtn.type = 'button';
+          deleteBtn.className = 'px-2 py-1 rounded text-[11px] bg-rose-950/70 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60 transition-colors cursor-pointer';
+          deleteBtn.textContent = 'Delete';
+          deleteBtn.addEventListener('click', async () => {
+            if (!window.confirm(`Delete test file "${file.name}"?`)) return;
+            deleteBtn.disabled = true;
+            try {
+              const res = await fetch(`./api/test-runner/uploads/${encodeURIComponent(file.name)}`, {
+                method: 'DELETE',
+              });
+              if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.message || `HTTP ${res.status}`);
+              }
+              setTestFilesFeedback(`Deleted "${file.name}".`, 'success');
+              setStatusMessage(`Deleted test file "${file.name}".`, 'success');
+              await loadTestFiles(true);
+            } catch (err) {
+              deleteBtn.disabled = false;
+              setTestFilesFeedback(`Delete failed: ${err.message}`, 'error');
+            }
+          });
+
+          actions.appendChild(copyBtn);
+          actions.appendChild(deleteBtn);
+
+          row.appendChild(info);
+          row.appendChild(actions);
+          elTestFilesList.appendChild(row);
+        }
+      }
+
+      async function loadTestFiles(showErrors = true) {
+        try {
+          const res = await fetch('./api/test-runner/uploads');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const files = await res.json();
+          renderTestFilesList(Array.isArray(files) ? files : []);
+        } catch (err) {
+          if (showErrors) {
+            setTestFilesFeedback(`Failed to load test files: ${err.message}`, 'error');
+            elTestFilesList.innerHTML = `<div class="py-10 text-center text-xs text-rose-400">${escapeHtml(`Failed to load files: ${err.message}`)}</div>`;
+          }
+        }
+      }
+
+      elBtnTestFiles.addEventListener('click', openTestFilesModal);
+      elBtnCloseTestFiles.addEventListener('click', closeTestFilesModal);
+      elBtnRefreshTestFiles.addEventListener('click', () => {
+        setTestFilesFeedback('');
+        void loadTestFiles(true);
+      });
+
+      elTestFilesModal.addEventListener('click', (e) => {
+        if (e.target === elTestFilesModal) {
+          closeTestFilesModal();
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !elTestFilesModal.classList.contains('hidden')) {
+          closeTestFilesModal();
+        }
+      });
+
+      elBtnUploadAsset.addEventListener('click', async () => {
+        const file = elUploadAssetInput.files && elUploadAssetInput.files[0];
+        if (!file) {
+          setTestFilesFeedback('Please choose a file to upload.', 'error');
+          return;
+        }
+
+        elBtnUploadAsset.disabled = true;
+        const prevText = elBtnUploadAsset.textContent;
+        elBtnUploadAsset.textContent = 'Uploading...';
+        setTestFilesFeedback('');
+
+        try {
+          const formData = new FormData();
+          formData.append('file', file);
+
+          const res = await fetch('./api/test-runner/uploads', {
+            method: 'POST',
+            body: formData,
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const errMsg = Array.isArray(errData.message)
+              ? errData.message.join(', ')
+              : (errData.message || `HTTP ${res.status}`);
+            throw new Error(errMsg);
+          }
+
+          const saved = await res.json();
+          elUploadAssetInput.value = '';
+          setTestFilesFeedback(`Uploaded "${saved.name}" (${formatBytes(saved.size)}).`, 'success');
+          setStatusMessage(`Uploaded test file "${saved.name}".`, 'success');
+          await loadTestFiles(true);
+        } catch (err) {
+          setTestFilesFeedback(`Upload failed: ${err.message}`, 'error');
+        } finally {
+          elBtnUploadAsset.disabled = false;
+          elBtnUploadAsset.textContent = prevText;
+        }
+      });
+
+      // ---------- Initial Load ----------
+      void loadSessions();
+      void loadTestFiles(false);
+    })();
+  </script>
+</body>
+</html>

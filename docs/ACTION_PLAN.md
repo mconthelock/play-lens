@@ -106,41 +106,41 @@ storage/
 
 ### Phase 1: Project Setup & Dependencies
 
-- [ ] **1.1** Initialize or verify NestJS project structure (`package.json`, `tsconfig.json`).
-- [ ] **1.2** Install required dependencies:
+- [x] **1.1** Initialize or verify NestJS project structure (`package.json`, `tsconfig.json`).
+- [x] **1.2** Install required dependencies:
     - `npm install @nestjs/websockets @nestjs/platform-socket.io socket.io exceljs playwright @nestjs/serve-static`
     - `npm install -D @types/multer`
-- [ ] **1.3** Ensure Playwright Chromium binary is installed (`npx playwright install chromium`).
-- [ ] **1.4** Configure `main.ts`:
+- [x] **1.3** Ensure Playwright Chromium binary is installed (`npx playwright install chromium`).
+- [x] **1.4** Configure `main.ts`:
     - Read `PORT` from `process.env.PORT` (default `3010`).
     - Enable CORS (`app.enableCors({ origin: '*' })`).
     - Set global prefix `/api` (excluding static routes if needed).
-- [ ] **1.5** Configure `ServeStaticModule` in `app.module.ts` to serve `public/` at root `/`.
-- [ ] **1.6** Add `storage/sessions/*.json` to `.gitignore` so sensitive cookies/tokens are never committed.
+- [x] **1.5** Configure `ServeStaticModule` in `app.module.ts` to serve `public/` at root `/`.
+- [x] **1.6** Add `storage/sessions/*.json` to `.gitignore` so sensitive cookies/tokens are never committed.
 
 ### Phase 2: Backend — DTOs, Interfaces & WebSocket Gateway
 
-- [ ] **2.1** Create `src/test-runner/interfaces/test-runner.interface.ts`:
+- [x] **2.1** Create `src/test-runner/interfaces/test-runner.interface.ts`:
     - Define `TestStep` (`row`, `fieldKey?`, `selector`, `action`, `value`, `description`).
     - Define `TestCase` (`caseId`, `caseName`, `steps: TestStep[]`).
     - Define `CaseEventPayload` (`caseId`, `caseName`, `index`, `total`, `status: 'running' | 'passed' | 'failed' | 'skipped'`, `errorCount?`).
     - Define `StepEventPayload` (include `caseId` so UI can group steps by case), `NetworkEventPayload`, `ConsoleEventPayload`, and `SessionInfo`.
-- [ ] **2.2** Create `src/test-runner/dto/run-test.dto.ts`:
+- [x] **2.2** Create `src/test-runner/dto/run-test.dto.ts`:
     - `RunTestDto`: `targetUrl: string`, `socketId: string`, `slowMo?: string`, `sessionName?: string`, `saveSessionAs?: string`.
     - `StopTestDto`: `socketId: string`.
-- [ ] **2.3** Create `src/test-runner/test-runner.gateway.ts`:
+- [x] **2.3** Create `src/test-runner/test-runner.gateway.ts`:
     - Decorate with `@WebSocketGateway({ cors: { origin: '*' }, namespace: '/test-runner' })`.
     - Implement `emitToClient(socketId: string, event: string, payload: unknown)`.
     - Implement `handleDisconnect(client: Socket)` to trigger cleanup/abort if the user closes the browser tab mid-test.
 
 ### Phase 3: Backend — TestRunnerService (Excel + Playwright + CDP + Sessions)
 
-- [ ] **3.1** Create `src/test-runner/test-runner.service.ts` with an in-memory `Map<string, Browser>` (`activeBrowsers`) keyed by `socketId` to support concurrent users and mid-run cancellation.
-- [ ] **3.2** Implement Session Storage helpers (`storage/sessions/`):
+- [x] **3.1** Create `src/test-runner/test-runner.service.ts` with an in-memory `Map<string, Browser>` (`activeBrowsers`) keyed by `socketId` to support concurrent users and mid-run cancellation.
+- [x] **3.2** Implement Session Storage helpers (`storage/sessions/`):
     - `sanitizeSessionName(name: string)`: allow only `[a-zA-Z0-9_-]` to prevent path traversal attacks.
     - `listSessions(): Promise<SessionInfo[]>`: ensure directory exists, return saved `.json` session files with `updatedAt` timestamps.
     - `deleteSession(name: string): Promise<boolean>`: delete the corresponding `.json` file safely.
-- [ ] **3.3** Implement `parseExcel(buffer: Buffer): Promise<TestCase[]>`:
+- [x] **3.3** Implement `parseExcel(buffer: Buffer): Promise<TestCase[]>`:
     - Load workbook using `ExcelJS`.
     - **Two-Sheet Detection:** Look for sheets named `Steps` and `TestCases` (or `worksheets.length >= 2` using index 0 and 1).
         - Parse `Steps` template rows (`field_key`, `selector`, `action`, `default_value`, `description`).
@@ -150,9 +150,9 @@ storage/
             - Clone `Steps` template and resolve each step's `value` from the matching `field_key` column (falling back to `default_value`).
             - Push constructed `TestCase` into result array.
     - **Single-Sheet Fallback:** If only 1 sheet exists, parse as 1 `TestCase` (`caseId: 'TC01'`, `caseName: 'Default'`).
-- [ ] **3.4** Implement `stopTest(socketId: string): Promise<boolean>`:
+- [x] **3.4** Implement `stopTest(socketId: string): Promise<boolean>`:
     - Look up `Browser` in `activeBrowsers`, close it safely, delete from map, and emit `inspect:step` with `{ status: 'stopped', message: 'Test stopped by user' }`.
-- [ ] **3.5** Implement `executeTest(targetUrl, fileBuffer, socketId, slowMo, sessionName?, saveSessionAs?)`:
+- [x] **3.5** Implement `executeTest(targetUrl, fileBuffer, socketId, slowMo, sessionName?, saveSessionAs?)`:
     - If an active browser already exists for `socketId`, close it first.
     - Parse `testCases = await this.parseExcel(fileBuffer)`.
     - Launch `chromium.launch({ headless: true, slowMo })` and store in `activeBrowsers`.
@@ -177,28 +177,28 @@ storage/
 
 ### Phase 4: Backend — Controller & Module
 
-- [ ] **4.1** Create `src/test-runner/test-runner.controller.ts`:
+- [x] **4.1** Create `src/test-runner/test-runner.controller.ts`:
     - `POST /api/test-runner/run`: Use `@UseInterceptors(FileInterceptor('excel'))`. Validate `targetUrl` and `file`. Trigger `executeTest` asynchronously and return `{ status: 'started' }`.
     - `POST /api/test-runner/stop`: Call `stopTest(dto.socketId)` and return `{ status: 'stopped' }`.
     - `GET /api/test-runner/sample`: Generate and return a downloadable **2-sheet `.xlsx` template** (`Steps` + `TestCases` with 2 example cases) on-the-fly using `ExcelJS`.
     - `GET /api/test-runner/sessions`: Return list of saved sessions.
     - `DELETE /api/test-runner/sessions/:name`: Delete a saved session.
-- [ ] **4.2** Create `src/test-runner/test-runner.module.ts` and register it in `AppModule`.
+- [x] **4.2** Create `src/test-runner/test-runner.module.ts` and register it in `AppModule`.
 
 ### Phase 5: Frontend UI (`public/index.html`)
 
-- [ ] **5.1** Build a clean, dark-themed IDE/DevTools layout using Tailwind CSS (CDN) and relative Socket.IO client path (`./socket.io/socket.io.js` so it works seamlessly under both root `/` and subpaths like `/playlens/`).
-- [ ] **5.2** **Top Control Bar:**
+- [x] **5.1** Build a clean, dark-themed IDE/DevTools layout using Tailwind CSS (CDN) and relative Socket.IO client path (`./socket.io/socket.io.js` so it works seamlessly under both root `/` and subpaths like `/playlens/`).
+- [x] **5.2** **Top Control Bar:**
     - Target URL text input, Excel file input (`.xlsx`) + "Download Sample Excel" link (`./api/test-runner/sample`), SlowMo dropdown (`0ms`, `300ms`, `800ms`, `1500ms`).
     - Session Controls: "Load Session" dropdown + Delete button, "Save Session As" text input.
     - **Run Test** button (green), **Stop** button (red), and Connection status badge.
-- [ ] **5.3** **Main Split Workspace:**
+- [x] **5.3** **Main Split Workspace:**
     - **Left/Top Pane (Live Preview):** Responsive 16:9 container displaying `<img id="live-screen">` + a compact **Active Case Banner** above the screen (e.g., `Running Case 1/3: TC01 - Normal Employee`).
     - **Right/Bottom Pane (Inspect Panel):** Tabbed interface with live counters:
         1. **Steps Tab:** Group steps under collapsible **Test Case headers** showing `Case ID | Case Name | Pass/Fail Badge`. Inside each case, display `# | Action | Selector | Value | Status Badge` + error message.
         2. **Network Tab:** Table showing `Time | Method | Status (color-coded) | URL`. Clicking any row opens a split detail view showing **Request Payload** and **Response Body** (pretty-printed JSON). Include a "Clear" button and URL filter input.
         3. **Console Tab:** Monospace log stream color-coded by `log`, `warning`, `error` with timestamps.
-- [ ] **5.4** Wire Socket.IO client dynamically to support Apache subpath deployment:
+- [x] **5.4** Wire Socket.IO client dynamically to support Apache subpath deployment:
     - Detect base path from `window.location.pathname` (e.g., `const basePath = window.location.pathname.replace(/\/$/, '');`).
     - Connect using `io('/test-runner', { path: `${basePath}/socket.io` })` and use relative `./api/test-runner/...` for all `fetch()` calls.
     - Listen to `inspect:case` to render/update Case headers and the Active Case Banner.
@@ -207,11 +207,11 @@ storage/
 
 ### Phase 6: Verification & Edge-Case Handling
 
-- [ ] **6.1** Verify `npm run build` passes with zero TypeScript errors.
-- [ ] **6.2** Test **Multi-Case Flow:** Download 2-sheet sample Excel -> verify `Steps` + `TestCases` (with 1 enabled and 1 disabled row) -> Run -> confirm enabled cases execute sequentially with page reload between cases and disabled cases are skipped.
-- [ ] **6.3** Test **Single-Sheet Fallback:** Upload a 1-sheet Excel -> verify it runs as `TC01 - Default` without errors.
-- [ ] **6.4** Test **Session Persistence:** Save session on login run -> reload session on authenticated multi-case run -> verify login is bypassed across all cases.
-- [ ] **6.5** Test **Stop** button mid-case and verify Chromium process terminates cleanly without starting the next Test Case.
+- [x] **6.1** Verify `npm run build` passes with zero TypeScript errors.
+- [x] **6.2** Test **Multi-Case Flow:** Download 2-sheet sample Excel -> verify `Steps` + `TestCases` (with 1 enabled and 1 disabled row) -> Run -> confirm enabled cases execute sequentially with page reload between cases and disabled cases are skipped.
+- [x] **6.3** Test **Single-Sheet Fallback:** Upload a 1-sheet Excel -> verify it runs as `TC01 - Default` without errors.
+- [x] **6.4** Test **Session Persistence:** Save session on login run -> reload session on authenticated multi-case run -> verify login is bypassed across all cases.
+- [x] **6.5** Test **Stop** button mid-case and verify Chromium process terminates cleanly without starting the next Test Case.
 
 ### Phase 7: Deployment (Windows Server `webhub` + Apache Reverse Proxy)
 
