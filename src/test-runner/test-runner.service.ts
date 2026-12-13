@@ -1,22 +1,36 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import { existsSync, promises as fs } from 'fs';
 import type {} from 'multer';
+import { Readable } from 'stream';
 import { basename, join, resolve, sep } from 'path';
 import {
   Browser,
+  BrowserContext,
   BrowserContextOptions,
   CDPSession,
   chromium,
+  Page,
 } from 'playwright';
 import {
   CaseEventPayload,
+  CaseExecutionResult,
   ConsoleEventPayload,
   ConsoleEventType,
   LiveFramePayload,
+  LoginConfig,
   NetworkEventPayload,
+  RunCompletePayload,
+  RunReport,
   SessionInfo,
+  SessionSavedPayload,
   StepEventPayload,
+  StepExecutionResult,
   TestAction,
   TestCase,
   TestStep,
@@ -27,6 +41,15 @@ import { TestRunnerGateway } from './test-runner.gateway';
 const VALID_SESSION_NAME_REGEX = /^[a-zA-Z0-9_-]+$/;
 const MAX_NETWORK_BODY_LENGTH = 5000;
 const TRACKED_RESOURCE_TYPES = new Set(['xhr', 'fetch', 'document']);
+const SENSITIVE_FIELD_REGEX = /pass(word)?|pwd|secret|token/i;
+const MASKED_VALUE = '********';
+const MAX_REPORT_ERROR_LENGTH = 2000;
+const REPORT_PASS_FILL = 'FFDCFCE7';
+const REPORT_PASS_FONT = 'FF166534';
+const REPORT_FAIL_FILL = 'FFFEE2E2';
+const REPORT_FAIL_FONT = 'FF991B1B';
+const REPORT_HEADER_FILL = 'FF1E293B';
+const REPORT_HEADER_FONT = 'FFFFFFFF';
 const VALID_ACTIONS = new Set<TestAction>([
   'fill',
   'click',
@@ -38,6 +61,13 @@ const VALID_ACTIONS = new Set<TestAction>([
   'uncheck',
   'wait',
   'upload',
+  'assert_text',
+  'assert_url',
+]);
+const SELECTOR_OPTIONAL_ACTIONS = new Set<TestAction>([
+  'wait',
+  'assert_text',
+  'assert_url',
 ]);
 
 interface StepTemplate {
@@ -55,6 +85,8 @@ export class TestRunnerService {
   private readonly activeBrowsers = new Map<string, Browser>();
   private readonly sessionsDir = resolve(process.cwd(), 'storage', 'sessions');
   private readonly uploadsDir = resolve(process.cwd(), 'storage', 'uploads');
+  private readonly runReports = new Map<string, RunReport>();
+  private readonly MAX_REPORTS = 10;
 
   constructor(private readonly gateway: TestRunnerGateway) {
     this.gateway.registerDisconnectHandler(async (socketId: string) => {
@@ -325,12 +357,14 @@ export class TestRunnerService {
     ]);
 
     const arrayBuffer = await workbook.xlsx.writeBuffer();
-    return Buffer.from(arrayBuffer);
+    return Buffer.isBuffer(arrayBuffer)
+      ? arrayBuffer
+      : Buffer.from(arrayBuffer as unknown as ArrayBuffer);
   }
 
   async parseExcel(buffer: Buffer): Promise<TestCase[]> {
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+    await workbook.xlsx.read(Readable.from(buffer));
 
     if (workbook.worksheets.length === 0) {
       return [];
@@ -367,7 +401,7 @@ export class TestRunnerService {
       const defaultValue = this.getCellText(row.getCell(4));
       const description = this.getCellText(row.getCell(5));
 
-      if (!selector && action !== 'wait') {
+      if (!selector && !SELECTOR_OPTIONAL_ACTIONS.has(action)) {
         continue;
       }
 
@@ -460,7 +494,7 @@ export class TestRunnerService {
       const value = this.getCellText(row.getCell(3));
       const description = this.getCellText(row.getCell(4));
 
-      if (!selector && action !== 'wait') {
+      if (!selector && !SELECTOR_OPTIONAL_ACTIONS.has(action)) {
         continue;
       }
 
@@ -516,75 +550,277 @@ export class TestRunnerService {
     return true;
   }
 
+  /**
+   * Resolve the session name used when persisting storageState after login.
+   * Uses `saveSessionAs` if provided; otherwise derives `auto_<host>` from targetUrl.
+   */
+  private resolveSessionNameForSave(
+    targetUrl: string,
+    saveSessionAs?: string,
+  ): string {
+    if (saveSessionAs?.trim()) {
+      return this.sanitizeSessionName(saveSessionAs);
+    }
+
+    let host = 'session';
+    try {
+      host = new URL(targetUrl).host || host;
+    } catch {
+      // targetUrl is validated by the controller; fall back to a generic name.
+    }
+    const safeHost = host.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 100);
+    return this.sanitizeSessionName(`auto_${safeHost}`);
+  }
+
+  private async saveSessionState(
+    context: BrowserContext,
+    saveSessionAs: string | undefined,
+    emit: (payload: Omit<StepEventPayload, 'timestamp'>) => void,
+  ): Promise<void> {
+    if (!saveSessionAs?.trim()) {
+      return;
+    }
+
+    const sanitized = this.sanitizeSessionName(saveSessionAs);
+    const saveSessionPath = this.resolveSessionFilePath(sanitized);
+    await fs.mkdir(this.sessionsDir, { recursive: true });
+    await context.storageState({ path: saveSessionPath });
+    this.logger.log(`Saved browser session: ${sanitized}`);
+    emit({
+      status: 'info',
+      action: 'session',
+      description: `Saved session "${sanitized}"`,
+      message: `Saved session "${sanitized}"`,
+    });
+  }
+
+  private async performLoginIfNeeded(
+    page: Page,
+    targetUrl: string,
+    loginConfig: LoginConfig | undefined,
+    emit: (payload: Omit<StepEventPayload, 'timestamp'>) => void,
+  ): Promise<boolean> {
+    const username = loginConfig?.username?.trim();
+    const password = loginConfig?.password;
+    if (!username || !password) {
+      return false;
+    }
+
+    const userSel =
+      loginConfig.usernameSelector?.trim() ||
+      'input[name="username"], input[name="emp_id"], input[name="email"], input[type="email"], #username, #email';
+    const passSel =
+      loginConfig.passwordSelector?.trim() ||
+      'input[type="password"], input[name="password"], #password';
+    const submitSel =
+      loginConfig.submitSelector?.trim() ||
+      'button[type="submit"], input[type="submit"]';
+
+    const authUrl = loginConfig.loginUrl?.trim() || targetUrl;
+
+    this.logger.log(`Auto-login: navigating to ${authUrl}`);
+    emit({
+      status: 'info',
+      action: 'login',
+      selector: authUrl,
+      description: `Checking login form at ${authUrl}`,
+      message: `Checking login form at ${authUrl}`,
+    });
+
+    await page.goto(authUrl, {
+      waitUntil: 'networkidle',
+      timeout: 30000,
+    });
+
+    const passwordLocator = page.locator(passSel).first();
+    const isPasswordVisible = await passwordLocator
+      .isVisible({ timeout: 3000 })
+      .catch(() => false);
+
+    if (!isPasswordVisible) {
+      this.logger.log(
+        `Auto-login skipped: already logged in or no login form found at ${authUrl}`,
+      );
+      emit({
+        status: 'info',
+        action: 'login',
+        selector: authUrl,
+        description: 'Already logged in or no login form found',
+        message: 'Already logged in or no login form found',
+      });
+      return false;
+    }
+
+    emit({
+      status: 'running',
+      action: 'login',
+      selector: authUrl,
+      value: username,
+      description: `Logging in as ${username}`,
+    });
+
+    const usernameLocator = page.locator(userSel).first();
+    await usernameLocator.waitFor({ state: 'visible', timeout: 10000 });
+    await usernameLocator.fill(username, { timeout: 10000 });
+    await passwordLocator.fill(password, { timeout: 10000 });
+
+    const submitLocator = page.locator(submitSel).first();
+    await submitLocator.waitFor({ state: 'visible', timeout: 10000 });
+    await Promise.all([
+      page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {}),
+      submitLocator.click({ timeout: 10000 }),
+    ]);
+    await page.waitForTimeout(500);
+
+    this.logger.log(`Auto-login completed at ${authUrl}`);
+    emit({
+      status: 'success',
+      action: 'login',
+      selector: authUrl,
+      value: username,
+      description: `Logged in as ${username}`,
+    });
+
+    return true;
+  }
+
   async executeTest(
     targetUrl: string,
-    fileBuffer: Buffer,
+    fileBuffer: Buffer | undefined,
     socketId: string,
     slowMo = 0,
     sessionName?: string,
     saveSessionAs?: string,
+    loginConfig?: LoginConfig,
   ): Promise<void> {
     if (this.activeBrowsers.has(socketId)) {
       await this.stopTest(socketId, false);
     }
 
+    const emit = (payload: Omit<StepEventPayload, 'timestamp'>): void => {
+      this.emitStep(socketId, payload);
+    };
+
     let loadSessionPath: string | undefined;
-    let saveSessionPath: string | undefined;
 
     try {
       if (sessionName?.trim()) {
         loadSessionPath = this.resolveSessionFilePath(sessionName);
       }
       if (saveSessionAs?.trim()) {
-        saveSessionPath = this.resolveSessionFilePath(saveSessionAs);
+        this.resolveSessionFilePath(saveSessionAs);
       }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
-      this.emitStep(socketId, {
+      emit({
         status: 'error',
         error: message,
         message,
       });
-      this.emitStep(socketId, {
+      emit({
         status: 'done',
         message: 'Test aborted due to invalid session name',
       });
       return;
     }
 
-    let testCases: TestCase[];
-    try {
-      testCases = await this.parseExcel(fileBuffer);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Failed to parse Excel file: ${message}`);
-      this.emitStep(socketId, {
-        status: 'error',
-        error: `Failed to parse Excel file: ${message}`,
-      });
-      this.emitStep(socketId, {
-        status: 'done',
-        message: 'Test aborted due to Excel parse error',
-      });
-      return;
-    }
+    const isPreviewMode = !fileBuffer || fileBuffer.length === 0;
+    let testCases: TestCase[] = [];
 
-    if (testCases.length === 0) {
-      this.emitStep(socketId, {
-        status: 'error',
-        error: 'No enabled test cases or valid steps found in Excel file.',
-      });
-      this.emitStep(socketId, {
-        status: 'done',
-        message: 'No test cases to execute',
-      });
-      return;
+    if (!isPreviewMode) {
+      try {
+        testCases = await this.parseExcel(fileBuffer);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Failed to parse Excel file: ${message}`);
+        emit({
+          status: 'error',
+          error: `Failed to parse Excel file: ${message}`,
+        });
+        emit({
+          status: 'done',
+          message: 'Test aborted due to Excel parse error',
+        });
+        return;
+      }
+
+      if (testCases.length === 0) {
+        emit({
+          status: 'error',
+          error: 'No enabled test cases or valid steps found in Excel file.',
+        });
+        emit({
+          status: 'done',
+          message: 'No test cases to execute',
+        });
+        return;
+      }
     }
 
     let browser: Browser | null = null;
     let cdpSession: CDPSession | null = null;
     let wasStopped = false;
+    let doneMessage = 'Test execution finished';
     let networkCounter = 0;
+    let savedSessionName: string | undefined;
+
+    // ---- Run report tracking (Test Mode only) ----
+    const runId = isPreviewMode
+      ? null
+      : `run_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const runStartedAt = new Date();
+    const caseResults: CaseExecutionResult[] = [];
+    const stepResults: StepExecutionResult[] = [];
+    const loginPassword = loginConfig?.password;
+
+    const recordStep = (
+      testCase: TestCase,
+      stepNo: number,
+      step: Pick<TestStep, 'fieldKey' | 'selector' | 'action' | 'value'>,
+      status: 'PASS' | 'FAIL',
+      startedAtMs: number,
+      errorMessage?: string,
+      screenshotBase64?: string,
+    ): void => {
+      if (!runId) return;
+      stepResults.push({
+        caseId: testCase.caseId,
+        caseName: testCase.caseName,
+        stepNo,
+        fieldKey: step.fieldKey ?? '',
+        selector: step.selector,
+        action: step.action,
+        value: this.maskSensitiveValue(
+          step.value,
+          step.fieldKey,
+          step.selector,
+          loginPassword,
+        ),
+        status,
+        durationMs: Date.now() - startedAtMs,
+        errorMessage: this.redactSecret(errorMessage, loginPassword),
+        screenshotBase64,
+      });
+    };
+
+    const recordCase = (
+      testCase: TestCase,
+      status: 'PASS' | 'FAIL',
+      startedAtMs: number,
+      failedStep?: string,
+      errorMessage?: string,
+    ): void => {
+      if (!runId) return;
+      caseResults.push({
+        caseId: testCase.caseId,
+        caseName: testCase.caseName,
+        status,
+        durationMs: Date.now() - startedAtMs,
+        failedStep,
+        errorMessage: this.redactSecret(errorMessage, loginPassword),
+        finishedAt: new Date().toISOString(),
+      });
+    };
 
     try {
       browser = await chromium.launch({
@@ -593,7 +829,9 @@ export class TestRunnerService {
       });
       this.activeBrowsers.set(socketId, browser);
       this.logger.log(
-        `Launched Chromium for socket ${socketId} (${testCases.length} case(s))`,
+        isPreviewMode
+          ? `Launched Chromium for socket ${socketId} (Preview Mode)`
+          : `Launched Chromium for socket ${socketId} (${testCases.length} case(s))`,
       );
 
       const contextOptions: BrowserContextOptions = {
@@ -699,6 +937,62 @@ export class TestRunnerService {
         this.gateway.emitToClient(socketId, 'inspect:network', networkPayload);
       });
 
+      const didLogin = await this.performLoginIfNeeded(
+        page,
+        targetUrl,
+        loginConfig,
+        emit,
+      );
+
+      if (this.activeBrowsers.get(socketId) !== browser) {
+        wasStopped = true;
+        return;
+      }
+
+      if (didLogin) {
+        savedSessionName = this.resolveSessionNameForSave(
+          targetUrl,
+          saveSessionAs,
+        );
+        await this.saveSessionState(context, savedSessionName, emit);
+        this.emitSessionSaved(socketId, savedSessionName);
+      }
+
+      if (isPreviewMode) {
+        if (this.activeBrowsers.get(socketId) !== browser) {
+          wasStopped = true;
+          return;
+        }
+
+        if (page.url() !== targetUrl) {
+          emit({
+            status: 'running',
+            action: 'navigate',
+            selector: targetUrl,
+            description: `Loading preview URL: ${targetUrl}`,
+          });
+          await page.goto(targetUrl, {
+            waitUntil: 'networkidle',
+            timeout: 30000,
+          });
+          emit({
+            status: 'success',
+            action: 'navigate',
+            selector: targetUrl,
+            description: `Loaded preview URL: ${targetUrl}`,
+          });
+        }
+
+        if (this.activeBrowsers.get(socketId) !== browser) {
+          wasStopped = true;
+          return;
+        }
+
+        await page.waitForTimeout(800);
+        doneMessage = 'Preview Mode completed';
+        return;
+      }
+
       for (let i = 0; i < testCases.length; i++) {
         if (this.activeBrowsers.get(socketId) !== browser) {
           wasStopped = true;
@@ -716,6 +1010,10 @@ export class TestRunnerService {
         this.gateway.emitToClient(socketId, 'inspect:case', runningCasePayload);
 
         let caseErrorCount = 0;
+        const caseStartedAtMs = Date.now();
+        let caseFailedStep: string | undefined;
+        let caseErrorMessage: string | undefined;
+        const navStartedAtMs = Date.now();
 
         try {
           await page.goto(targetUrl, {
@@ -725,11 +1023,38 @@ export class TestRunnerService {
         } catch (error: unknown) {
           if (this.activeBrowsers.get(socketId) !== browser) {
             wasStopped = true;
+            recordCase(
+              testCase,
+              'FAIL',
+              caseStartedAtMs,
+              undefined,
+              'Stopped by user before case completed',
+            );
             break;
           }
           caseErrorCount += 1;
           const message =
             error instanceof Error ? error.message : String(error);
+          recordStep(
+            testCase,
+            0,
+            {
+              fieldKey: '',
+              selector: targetUrl,
+              action: 'navigate' as TestAction,
+              value: '',
+            },
+            'FAIL',
+            navStartedAtMs,
+            message,
+          );
+          recordCase(
+            testCase,
+            'FAIL',
+            caseStartedAtMs,
+            `Step 0 (navigate ${targetUrl})`,
+            message,
+          );
           this.emitStep(socketId, {
             caseId: testCase.caseId,
             row: 0,
@@ -755,7 +1080,9 @@ export class TestRunnerService {
           continue;
         }
 
-        for (const step of testCase.steps) {
+        for (let stepIdx = 0; stepIdx < testCase.steps.length; stepIdx++) {
+          const step = testCase.steps[stepIdx];
+          const stepNo = stepIdx + 1;
           if (this.activeBrowsers.get(socketId) !== browser) {
             wasStopped = true;
             break;
@@ -793,10 +1120,75 @@ export class TestRunnerService {
             status: 'running',
           });
 
+          const stepStartedAtMs = Date.now();
+
           try {
             if (step.action === 'wait') {
               const duration = Number(step.value) || 1000;
               await page.waitForTimeout(duration);
+            } else if (step.action === 'assert_text') {
+              const expectedText = (step.value || '').trim();
+              if (!expectedText) {
+                throw new Error(
+                  'assert_text requires a non-empty expected text value',
+                );
+              }
+              const targetSelector = step.selector?.trim() || 'body';
+              const target = page.locator(targetSelector);
+              const matched = target.filter({ hasText: expectedText }).first();
+
+              try {
+                await matched.waitFor({ state: 'visible', timeout: 10000 });
+              } catch {
+                const actualRaw = await target
+                  .first()
+                  .innerText({ timeout: 2000 })
+                  .catch(() => '');
+                const actualSnippet = actualRaw
+                  .replace(/\s+/g, ' ')
+                  .trim()
+                  .slice(0, 150);
+                throw new Error(
+                  `assert_text failed on "${targetSelector}": expected text "${expectedText}" not found within 10s. Actual text: "${actualSnippet || '(empty or element not found)'}"`,
+                );
+              }
+
+              await matched
+                .scrollIntoViewIfNeeded({ timeout: 5000 })
+                .catch(() => {});
+              await matched
+                .evaluate((el) => {
+                  const htmlEl = el as HTMLElement;
+                  htmlEl.dataset.playlensPrevOutline = htmlEl.style.outline;
+                  htmlEl.style.outline = '2px solid #22c55e';
+                })
+                .catch(() => {});
+              await page.waitForTimeout(300);
+              await matched
+                .evaluate((el) => {
+                  const htmlEl = el as HTMLElement;
+                  htmlEl.style.outline =
+                    htmlEl.dataset.playlensPrevOutline ?? '';
+                  delete htmlEl.dataset.playlensPrevOutline;
+                })
+                .catch(() => {});
+            } else if (step.action === 'assert_url') {
+              const expectedUrlPart = (step.value || '').trim();
+              if (!expectedUrlPart) {
+                throw new Error(
+                  'assert_url requires a non-empty expected URL or path substring',
+                );
+              }
+              try {
+                await page.waitForURL(
+                  (url) => url.href.includes(expectedUrlPart),
+                  { timeout: 10000 },
+                );
+              } catch {
+                throw new Error(
+                  `assert_url failed: expected URL to include "${expectedUrlPart}" within 10s, but current URL is "${page.url()}"`,
+                );
+              }
             } else if (step.action === 'select2') {
               const locator = page.locator(step.selector).first();
               await locator.waitFor({ state: 'attached', timeout: 10000 });
@@ -1058,6 +1450,7 @@ export class TestRunnerService {
               description: step.description,
               status: 'success',
             });
+            recordStep(testCase, stepNo, step, 'PASS', stepStartedAtMs);
           } catch (error: unknown) {
             if (this.activeBrowsers.get(socketId) !== browser) {
               wasStopped = true;
@@ -1066,6 +1459,25 @@ export class TestRunnerService {
             caseErrorCount += 1;
             const message =
               error instanceof Error ? error.message : String(error);
+            const screenshotBuf = await page
+              .screenshot({ type: 'jpeg', quality: 65, fullPage: false })
+              .catch(() => undefined);
+            const screenshotBase64 = screenshotBuf
+              ? screenshotBuf.toString('base64')
+              : undefined;
+            recordStep(
+              testCase,
+              stepNo,
+              step,
+              'FAIL',
+              stepStartedAtMs,
+              message,
+              screenshotBase64,
+            );
+            if (!caseFailedStep) {
+              caseFailedStep = `Step ${stepNo} (${`${step.action} ${step.selector}`.trim()})`;
+              caseErrorMessage = message;
+            }
             this.emitStep(socketId, {
               caseId: testCase.caseId,
               row: step.row,
@@ -1080,8 +1492,25 @@ export class TestRunnerService {
         }
 
         if (wasStopped) {
+          recordCase(
+            testCase,
+            'FAIL',
+            caseStartedAtMs,
+            caseFailedStep,
+            caseErrorMessage
+              ? `${caseErrorMessage} (stopped by user before case completed)`
+              : 'Stopped by user before case completed',
+          );
           break;
         }
+
+        recordCase(
+          testCase,
+          caseErrorCount === 0 ? 'PASS' : 'FAIL',
+          caseStartedAtMs,
+          caseFailedStep,
+          caseErrorMessage,
+        );
 
         const finishedCasePayload: CaseEventPayload = {
           caseId: testCase.caseId,
@@ -1100,17 +1529,18 @@ export class TestRunnerService {
 
       if (
         !wasStopped &&
-        saveSessionPath &&
+        (saveSessionAs?.trim() || savedSessionName) &&
         this.activeBrowsers.get(socketId) === browser
       ) {
-        await fs.mkdir(this.sessionsDir, { recursive: true });
-        await context.storageState({ path: saveSessionPath });
-        this.logger.log(
-          `Saved browser session for socket ${socketId}: ${this.sanitizeSessionName(saveSessionAs!)}`,
-        );
+        const finalSessionName =
+          savedSessionName ?? this.sanitizeSessionName(saveSessionAs!);
+        await this.saveSessionState(context, finalSessionName, emit);
+        if (!savedSessionName) {
+          this.emitSessionSaved(socketId, finalSessionName);
+        }
       }
     } catch (error: unknown) {
-      if (this.activeBrowsers.get(socketId) === browser) {
+      if (browser === null || this.activeBrowsers.get(socketId) === browser) {
         const message = error instanceof Error ? error.message : String(error);
         this.logger.error(`Execution error for socket ${socketId}: ${message}`);
         this.emitStep(socketId, {
@@ -1130,13 +1560,292 @@ export class TestRunnerService {
       if (browser) {
         await browser.close().catch(() => {});
       }
+      if (runId) {
+        this.finalizeRunReport(
+          socketId,
+          runId,
+          targetUrl,
+          runStartedAt,
+          caseResults,
+          stepResults,
+        );
+      }
       this.emitStep(socketId, {
         status: 'done',
-        message: wasStopped
-          ? 'Test stopped by user'
-          : 'Test execution finished',
+        message: wasStopped ? 'Test stopped by user' : doneMessage,
       });
     }
+  }
+
+  // ---------- Run Report Store & Excel Export ----------
+
+  /**
+   * Mask step values that look sensitive (password-like field/selector) or that
+   * equal the auto-login password, so secrets never land in RunReport / .xlsx.
+   */
+  private maskSensitiveValue(
+    value: string,
+    fieldKey: string | undefined,
+    selector: string,
+    loginPassword: string | undefined,
+  ): string {
+    if (!value) return value;
+    if (loginPassword && value === loginPassword) return MASKED_VALUE;
+    if (
+      SENSITIVE_FIELD_REGEX.test(fieldKey ?? '') ||
+      SENSITIVE_FIELD_REGEX.test(selector)
+    ) {
+      return MASKED_VALUE;
+    }
+    return value;
+  }
+
+  private redactSecret(
+    text: string | undefined,
+    secret: string | undefined,
+  ): string | undefined {
+    if (!text) return text;
+    const redacted = secret ? text.split(secret).join(MASKED_VALUE) : text;
+    // Strip ANSI escape sequences and XML-invalid control chars (would corrupt .xlsx),
+    // then cap length well below Excel's 32,767-char cell limit.
+    const cleaned = redacted
+      // eslint-disable-next-line no-control-regex
+      .replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .trim();
+    return cleaned.length > MAX_REPORT_ERROR_LENGTH
+      ? `${cleaned.slice(0, MAX_REPORT_ERROR_LENGTH)}…`
+      : cleaned;
+  }
+
+  private saveRunReport(report: RunReport): void {
+    this.runReports.set(report.runId, report);
+    while (this.runReports.size > this.MAX_REPORTS) {
+      const oldestKey = this.runReports.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.runReports.delete(oldestKey);
+    }
+  }
+
+  private finalizeRunReport(
+    socketId: string,
+    runId: string,
+    targetUrl: string,
+    runStartedAt: Date,
+    cases: CaseExecutionResult[],
+    steps: StepExecutionResult[],
+  ): void {
+    try {
+      const passedCases = cases.filter((c) => c.status === 'PASS').length;
+      const failedCases = cases.length - passedCases;
+      const report: RunReport = {
+        runId,
+        targetUrl,
+        startedAt: runStartedAt.toISOString(),
+        finishedAt: new Date().toISOString(),
+        totalCases: cases.length,
+        passedCases,
+        failedCases,
+        cases,
+        steps,
+      };
+      this.saveRunReport(report);
+      this.logger.log(
+        `Stored run report ${runId} (${passedCases}/${cases.length} passed)`,
+      );
+
+      const payload: RunCompletePayload = {
+        runId,
+        total: cases.length,
+        passed: passedCases,
+        failed: failedCases,
+      };
+      this.gateway.emitToClient(socketId, 'run:complete', payload);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to store run report ${runId}: ${message}`);
+    }
+  }
+
+  async exportReportToExcel(runId: string): Promise<Buffer> {
+    const report = this.runReports.get(runId);
+    if (!report) {
+      throw new NotFoundException(
+        `Run report "${runId}" not found or has expired.`,
+      );
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'PlayLens';
+    workbook.created = new Date();
+
+    const thinBorder: Partial<ExcelJS.Borders> = {
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    };
+
+    const styleHeaderRow = (row: ExcelJS.Row): void => {
+      row.eachCell((cell) => {
+        cell.font = { bold: true, color: { argb: REPORT_HEADER_FONT } };
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: REPORT_HEADER_FILL },
+        };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.border = thinBorder;
+      });
+    };
+
+    const styleStatusCell = (cell: ExcelJS.Cell, status: string): void => {
+      const isPass = status === 'PASS';
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: isPass ? REPORT_PASS_FILL : REPORT_FAIL_FILL },
+      };
+      cell.font = {
+        bold: true,
+        color: { argb: isPass ? REPORT_PASS_FONT : REPORT_FAIL_FONT },
+      };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    };
+
+    // ---- Sheet 1: Summary ----
+    const summary = workbook.addWorksheet('Summary');
+    summary.columns = [
+      { key: 'caseId', width: 14 },
+      { key: 'caseName', width: 32 },
+      { key: 'status', width: 10 },
+      { key: 'durationMs', width: 14 },
+      { key: 'failedStep', width: 36 },
+      { key: 'errorMessage', width: 60 },
+      { key: 'finishedAt', width: 26 },
+    ];
+
+    const passRate =
+      report.totalCases > 0
+        ? ((report.passedCases / report.totalCases) * 100).toFixed(1)
+        : '0.0';
+
+    const titleRow = summary.addRow(['PlayLens Test Execution Report']);
+    titleRow.font = { bold: true, size: 16 };
+    summary.mergeCells(titleRow.number, 1, titleRow.number, 7);
+
+    const metaRows: Array<[string, string]> = [
+      ['Run ID', report.runId],
+      ['Target URL', report.targetUrl],
+      ['Started At', report.startedAt],
+      ['Finished At', report.finishedAt],
+      [
+        'Summary',
+        `Total: ${report.totalCases} | Passed: ${report.passedCases} | Failed: ${report.failedCases} | Pass Rate: ${passRate}%`,
+      ],
+    ];
+    for (const [label, value] of metaRows) {
+      const row = summary.addRow([label, value]);
+      row.getCell(1).font = { bold: true };
+      summary.mergeCells(row.number, 2, row.number, 7);
+    }
+    summary.addRow([]);
+
+    const caseHeaderRow = summary.addRow([
+      'Case ID',
+      'Case Name',
+      'Status',
+      'Duration (ms)',
+      'Failed Step',
+      'Error Message',
+      'Finished At',
+    ]);
+    styleHeaderRow(caseHeaderRow);
+
+    for (const c of report.cases) {
+      const row = summary.addRow([
+        c.caseId,
+        c.caseName,
+        c.status,
+        c.durationMs,
+        c.failedStep ?? '',
+        c.errorMessage ?? '',
+        c.finishedAt,
+      ]);
+      row.eachCell({ includeEmpty: true }, (cell) => {
+        cell.border = thinBorder;
+        cell.alignment = { vertical: 'top', wrapText: true };
+      });
+      styleStatusCell(row.getCell(3), c.status);
+    }
+    summary.views = [{ state: 'frozen', ySplit: caseHeaderRow.number }];
+
+    // ---- Sheet 2: StepDetails ----
+    const details = workbook.addWorksheet('StepDetails');
+    details.columns = [
+      { header: 'Case ID', key: 'caseId', width: 14 },
+      { header: 'Case Name', key: 'caseName', width: 28 },
+      { header: 'Step #', key: 'stepNo', width: 8 },
+      { header: 'Field Key', key: 'fieldKey', width: 18 },
+      { header: 'Selector', key: 'selector', width: 36 },
+      { header: 'Action', key: 'action', width: 14 },
+      { header: 'Value', key: 'value', width: 24 },
+      { header: 'Status', key: 'status', width: 10 },
+      { header: 'Duration (ms)', key: 'durationMs', width: 14 },
+      { header: 'Error Message', key: 'errorMessage', width: 60 },
+      { header: 'Screenshot', key: 'screenshot', width: 36 },
+    ];
+    styleHeaderRow(details.getRow(1));
+    details.views = [{ state: 'frozen', ySplit: 1 }];
+
+    for (const s of report.steps) {
+      const row = details.addRow({
+        caseId: s.caseId,
+        caseName: s.caseName,
+        stepNo: s.stepNo,
+        fieldKey: s.fieldKey,
+        selector: s.selector,
+        action: s.action,
+        value: s.value,
+        status: s.status,
+        durationMs: s.durationMs,
+        errorMessage: s.errorMessage ?? '',
+        screenshot: s.screenshotBase64 ? '' : '-',
+      });
+      row.alignment = { vertical: 'middle', wrapText: true };
+      row.eachCell({ includeEmpty: true }, (cell) => {
+        cell.border = thinBorder;
+        cell.alignment = { vertical: 'middle', wrapText: true };
+      });
+      styleStatusCell(row.getCell('status'), s.status);
+
+      if (s.screenshotBase64) {
+        row.height = 115;
+        const imageId = workbook.addImage({
+          base64: s.screenshotBase64,
+          extension: 'jpeg',
+        });
+        details.addImage(imageId, {
+          tl: { col: 10, row: row.number - 1 },
+          br: { col: 11, row: row.number },
+        });
+      }
+    }
+    if (report.steps.length > 0) {
+      details.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: 1, column: 11 },
+      };
+    }
+
+    const arrayBuffer = await workbook.xlsx.writeBuffer();
+    return Buffer.from(arrayBuffer as unknown as ArrayBuffer);
+  }
+
+  private emitSessionSaved(socketId: string, sessionName: string): void {
+    const payload: SessionSavedPayload = { sessionName };
+    this.gateway.emitToClient(socketId, 'session:saved', payload);
   }
 
   private emitStep(
@@ -1209,7 +1918,17 @@ export class TestRunnerService {
   async scanFormToExcel(
     targetUrl: string,
     sessionName?: string,
-  ): Promise<Buffer> {
+    loginConfig?: LoginConfig,
+    saveSessionAs?: string,
+  ): Promise<{ buffer: Buffer; savedSessionName?: string }> {
+    let loadSessionPath: string | undefined;
+    if (sessionName?.trim()) {
+      loadSessionPath = this.resolveSessionFilePath(sessionName);
+    }
+    if (saveSessionAs?.trim()) {
+      this.resolveSessionFilePath(saveSessionAs);
+    }
+
     let browser: Browser | undefined;
 
     try {
@@ -1221,14 +1940,13 @@ export class TestRunnerService {
         ignoreHTTPSErrors: true,
       };
 
-      if (sessionName?.trim()) {
-        const sessionPath = this.resolveSessionFilePath(sessionName);
+      if (loadSessionPath) {
         try {
-          await fs.access(sessionPath);
-          contextOptions.storageState = sessionPath;
+          await fs.access(loadSessionPath);
+          contextOptions.storageState = loadSessionPath;
         } catch {
           this.logger.warn(
-            `Requested session file not found for scan: ${this.sanitizeSessionName(sessionName)}`,
+            `Requested session file not found for scan: ${this.sanitizeSessionName(sessionName!)}`,
           );
         }
       }
@@ -1236,7 +1954,31 @@ export class TestRunnerService {
       const context = await browser.newContext(contextOptions);
       const page = await context.newPage();
 
-      await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 30000 });
+      const noopEmit = (): void => {};
+      const didLogin = await this.performLoginIfNeeded(
+        page,
+        targetUrl,
+        loginConfig,
+        noopEmit,
+      );
+
+      let savedSessionName: string | undefined;
+      if (didLogin) {
+        savedSessionName = this.resolveSessionNameForSave(
+          targetUrl,
+          saveSessionAs,
+        );
+        await this.saveSessionState(context, savedSessionName, noopEmit);
+      }
+
+      if (!didLogin || page.url() !== targetUrl) {
+        await page.goto(targetUrl, {
+          waitUntil: 'networkidle',
+          timeout: 30000,
+        });
+      }
+
+      await page.waitForTimeout(500);
 
       // สแกน Element ฟอร์มทั้งหมดบนหน้าเว็บ
       const scannedSteps = await page.evaluate(() => {
@@ -1384,8 +2126,11 @@ export class TestRunnerService {
         sheet.getRow(1).font = { bold: true };
       });
 
-      const buffer = await workbook.xlsx.writeBuffer();
-      return Buffer.from(buffer);
+      const rawBuffer = await workbook.xlsx.writeBuffer();
+      const buffer = Buffer.isBuffer(rawBuffer)
+        ? rawBuffer
+        : Buffer.from(rawBuffer as unknown as ArrayBuffer);
+      return { buffer, savedSessionName };
     } finally {
       if (browser) {
         await browser.close().catch(() => {});

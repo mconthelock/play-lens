@@ -8,7 +8,9 @@ export type TestAction =
   | 'check'
   | 'uncheck'
   | 'wait'
-  | 'upload';
+  | 'upload'
+  | 'assert_text'
+  | 'assert_url';
 
 export interface TestStep {
   row: number;
@@ -36,13 +38,23 @@ export interface CaseEventPayload {
   errorCount?: number;
 }
 
+export interface LoginConfig {
+  loginUrl?: string;
+  username?: string;
+  password?: string;
+  usernameSelector?: string;
+  passwordSelector?: string;
+  submitSelector?: string;
+}
+
 export type StepStatus =
   | 'running'
   | 'success'
   | 'error'
   | 'skipped'
   | 'stopped'
-  | 'done';
+  | 'done'
+  | 'info';
 
 export interface StepEventPayload {
   caseId?: string;
@@ -107,4 +119,55 @@ export type TestRunnerEvent =
   | 'inspect:case'
   | 'inspect:step'
   | 'inspect:network'
-  | 'inspect:console';
+  | 'inspect:console'
+  | 'session:saved'
+  | 'run:complete';
+
+export interface SessionSavedPayload {
+  sessionName: string;
+}
+
+export type ExecutionResultStatus = 'PASS' | 'FAIL';
+
+export interface StepExecutionResult {
+  caseId: string;
+  caseName: string;
+  stepNo: number;
+  fieldKey: string;
+  selector: string;
+  action: TestAction | string;
+  value: string;
+  status: ExecutionResultStatus;
+  durationMs: number;
+  errorMessage?: string;
+  screenshotBase64?: string;
+}
+
+export interface CaseExecutionResult {
+  caseId: string;
+  caseName: string;
+  status: ExecutionResultStatus;
+  durationMs: number;
+  failedStep?: string;
+  errorMessage?: string;
+  finishedAt: string;
+}
+
+export interface RunReport {
+  runId: string;
+  targetUrl: string;
+  startedAt: string;
+  finishedAt: string;
+  totalCases: number;
+  passedCases: number;
+  failedCases: number;
+  cases: CaseExecutionResult[];
+  steps: StepExecutionResult[];
+}
+
+export interface RunCompletePayload {
+  runId: string;
+  total: number;
+  passed: number;
+  failed: number;
+}

@@ -4,6 +4,12 @@ export class RunTestDto {
   slowMo?: string;
   sessionName?: string;
   saveSessionAs?: string;
+  loginUrl?: string;
+  username?: string;
+  password?: string;
+  usernameSelector?: string;
+  passwordSelector?: string;
+  submitSelector?: string;
 }
 
 export class StopTestDto {
@@ -13,4 +19,11 @@ export class StopTestDto {
 export class ScanFormDto {
   targetUrl: string;
   sessionName?: string;
+  saveSessionAs?: string;
+  loginUrl?: string;
+  username?: string;
+  password?: string;
+  usernameSelector?: string;
+  passwordSelector?: string;
+  submitSelector?: string;
 }

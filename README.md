@@ -1,114 +1,110 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# คู่มือการใช้งาน PlayLens (Visual Data-Driven Testing Tool)
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+**PlayLens** คือเครื่องมือช่วยทดสอบระบบเว็บและกรอกฟอร์มอัตโนมัติด้วยข้อมูลจากไฟล์ Excel พร้อมหน้าจอ **Live Preview** และแผงตรวจสอบ **Network / Console** แบบเรียลไทม์ ช่วยให้ทีมงานเทสได้หลายเคสต่อเนื่องและ Export ผลลัพธ์ (Pass/Fail พร้อมภาพหน้าจอตอนเกิด Error) ออกมาเป็นรายงานได้ทันที
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+---
 
-## Description
+## 1. ภาพรวมหน้าจอการใช้งาน
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+หน้าจอ PlayLens แบ่งออกเป็น 3 ส่วนหลัก:
+1. **Top Control Bar (แถบควบคุมด้านบน):**
+   * **Target URL:** ใส่ URL ของหน้าเว็บที่ต้องการทดสอบ
+   * **Preview URL:** เปิดหน้าเว็บเพื่อตรวจสอบสถานะตอนโหลด (`onload`) โดยไม่ต้องใช้ไฟล์ Excel
+   * **Scan Form → Excel:** ให้ระบบสแกนช่องกรอกทั้งหมดบนหน้าเว็บแล้วดาวน์โหลดเป็นไฟล์ Excel Template อัตโนมัติ
+   * **Test Files:** จัดการไฟล์แนบ (`storage/uploads/`) สำหรับใช้กับ Action `upload`
+   * **Load Session / Save Session As:** โหลดหรือบันทึก Cookie/Login ค้างไว้เพื่อไม่ต้อง Login ซ้ำ
+   * **Auto-Login Before Jump (พับเก็บได้):** ตั้งค่าล็อกอินอัตโนมัติก่อนกระโดดไปหน้า Target URL
+   * **Run Test / Stop / Export Report:** เริ่มรันเทส, หยุดกลางคัน, และดาวน์โหลดรายงานผลเทส `.xlsx`
+2. **Live Preview (ฝั่งซ้าย):** แสดงภาพหน้าจอ Browser จริงแบบเรียลไทม์ พร้อมกรอบไฮไลต์สีแดง (ขณะกรอก/คลิก) และสีเขียว (ขณะตรวจ Assert ผ่าน)
+3. **Inspector Panel (ฝั่งขวา):**
+   * **Steps:** แสดงลำดับการทำงานและผล Pass/Fail ของแต่ละ Step
+   * **Network:** ดักจับ API (XHR/Fetch) พร้อม Status Code และกดดู Response JSON ได้
+   * **Console:** แสดง Log และ Error จากหน้าเว็บเป้าหมาย
 
-## Project setup
+---
 
-```bash
-$ npm install
-```
+## 2. ขั้นตอนการใช้งานตั้งแต่เริ่มต้นจนจบ
 
-## Compile and run the project
+### ขั้นตอนที่ 1: ตรวจสอบหน้าเว็บและ Login ครั้งแรก (Preview URL + Auto-Login)
+1. วาง URL ของหน้าฟอร์มที่ต้องการทดสอบในช่อง **Target URL** (เช่น `http://localhost:8080/form/admin/formmaster/detail/`)
+2. **กรณีหน้าเว็บต้อง Login ก่อน:**
+   * กดเปิดแถบ **Auto-Login Before Jump (Optional)**
+   * กรอก **Login URL** *(เว้นว่างได้หากเว็บ Redirect ไปหน้า Login เอง)*, **Username**, และ **Password**
+   * *(หมายเหตุ: ระบบจะจำค่า URL และ Username ไว้ในเบราว์เซอร์เมื่อกด Refresh แต่จะ**ไม่เก็บรหัสผ่าน**เพื่อความปลอดภัย)*
+3. กดปุ่ม **Preview URL**
+4. ระบบจะล็อกอินให้โดยอัตโนมัติ กระโดดไปยังหน้า Target URL และ**บันทึก Session ให้อัตโนมัติ** (เช่น `auto_localhost_8080`) พร้อมสลับ Dropdown **Load Session** ไปเลือก Session นั้นให้ทันที
+   * ในรอบถัดไป ไม่ต้องกรอกรหัสผ่านซ้ำ เพียงเลือก Session เดิมไว้ได้เลย
 
-```bash
-# development
-$ npm run start
+---
 
-# watch mode
-$ npm run start:dev
+### ขั้นตอนที่ 2: สร้างไฟล์ Excel Template อัตโนมัติ (Scan Form)
+1. ตรวจสอบว่าช่อง **Target URL** และ **Load Session** ถูกต้องแล้ว
+2. กดปุ่ม **Scan Form → Excel**
+3. ระบบจะเข้าไปสแกนช่องกรอกทั้งหมดบนหน้าเว็บ (รวมถึง **Select2**, **Flatpickr**, และช่อง **Upload File**) แล้วดาวน์โหลดไฟล์ `playlens-scanned-template.xlsx` ออกมาให้
 
-# production mode
-$ npm run start:prod
-```
+---
 
-## Run tests
+### ขั้นตอนที่ 3: เตรียมข้อมูลในไฟล์ Excel (2 Sheets)
+ไฟล์ Excel ของ PlayLens ประกอบด้วย 2 Sheets:
 
-```bash
-# unit tests
-$ npm run test
+#### 1) Sheet `Steps` (โครงสร้างขั้นตอนของฟอร์ม)
+กำหนดว่าแต่ละช่องอยู่ที่ Selector ไหน และต้องทำ Action อะไร:
+* `field_key`: ชื่อคอลัมน์สำหรับเชื่อมกับ Sheet `TestCases` (ปุ่ม `click` สามารถเว้นว่างได้)
+* `selector`: CSS Selector ของ Element (เช่น `#emp_id`, `button[type="submit"]`)
+* `action`: ประเภทคำสั่ง (ดูตาราง Action ด้านล่าง)
+* `default_value`: ค่าเริ่มต้นที่จะใช้เมื่อช่องใน `TestCases` ถูกเว้นว่าง
+* `description`: คำอธิบายช่อง
 
-# e2e tests
-$ npm run test:e2e
+#### 2) Sheet `TestCases` (ชุดข้อมูลสำหรับเทสหลายเคส)
+เพิ่มแถวได้ไม่จำกัดตามจำนวนเคสที่ต้องการทดสอบ:
+* `case_id`: รหัสเคส (เช่น `TC01`, `TC02`)
+* `case_name`: ชื่อเคส (เช่น `บันทึกข้อมูลครบถ้วน`, `ไม่กรอกรหัสพนักงาน`)
+* `enabled`: ใส่ `Y` เพื่อรันเคสนี้ หรือใส่ `N` เพื่อข้ามชั่วคราว
+* คอลัมน์ถัดไป: ตรงกับ `field_key` ใน Sheet `Steps` เพื่อใส่ข้อมูลของแต่ละเคส
 
-# test coverage
-$ npm run test:cov
-```
+---
 
-## Deployment
+### ขั้นตอนที่ 4: จัดการไฟล์แนบ (กรณีฟอร์มมีช่องอัปโหลดไฟล์)
+1. กดปุ่ม **Test Files** บนแถบด้านบน
+2. อัปโหลดไฟล์ตัวอย่างที่ต้องการใช้เทส (เช่น `invoice_01.pdf`, `slip.jpg`)
+3. กดปุ่ม **Copy** ชื่อไฟล์ แล้วนำไปวางในคอลัมน์ของ Sheet `TestCases`
+   * กรณีแนบ 1 ไฟล์: `invoice_01.pdf`
+   * กรณีแนบหลายไฟล์ (`multiple`): ใส่คั่นด้วยคอมมา เช่น `invoice_01.pdf, slip.jpg`
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+---
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+### ขั้นตอนที่ 5: รันการทดสอบและ Export รายงาน (Run & Export Report)
+1. เลือกไฟล์ Excel ที่เตรียมไว้ในช่องอัปโหลดไฟล์ Excel
+2. ปรับ **SlowMo (ms)** หากต้องการให้กรอกช้าลงเพื่อดูการทำงานบน Live Preview ชัดขึ้น (เช่น `300` หรือ `500`)
+3. กดปุ่ม **Run Test** แล้วติดตามการทำงานแบบเรียลไทม์ (สามารถกด **Stop** เพื่อหยุดกลางคันได้ทุกเมื่อ)
+4. เมื่อรันจบ ปุ่ม **Export Report (X/Y Pass)** จะปลดล็อกให้กดดาวน์โหลดเป็นไฟล์ `.xlsx` ซึ่งประกอบด้วย:
+   * **Sheet `Summary`:** สรุปผลภาพรวม (Target URL, เวลาที่รัน, อัตราการผ่าน %, สถานะ Pass/Fail รายเคส และ Error Message)
+   * **Sheet `StepDetails`:** รายละเอียดทุก Step พร้อมระยะเวลาที่ใช้ และ**ฝังภาพ Screenshot ณ จุดที่เกิด Error** ในคอลัมน์ `Screenshot` สำหรับทุก Step ที่ Fail
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
+---
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+## 3. ตารางคู่มือ Action ทั้งหมดที่รองรับ
 
-## Observability
+| Action | ใช้กับ Element / Widget | ตัวอย่าง `selector` | ตัวอย่างค่า (`TestCases` / `default_value`) | หมายเหตุ |
+| :--- | :--- | :--- | :--- | :--- |
+| **`fill`** | `<input>`, `<textarea>` | `#emp_id`, `input[name="remark"]` | `EMP001` | ล้างค่าเก่าแล้วพิมพ์ค่าใหม่ |
+| **`click`** | ปุ่ม, Radio, ลิงก์ | `button[type="submit"]`, `button:has-text("บันทึก")` | *(เว้นว่าง)* | กดคลิก Element |
+| **`select`** | `<select>` มาตรฐาน | `#dept_id` | `IT` หรือ `แผนกไอที` | เลือกจาก `value` หรือข้อความ |
+| **`select2`** | Select2 แบบข้อมูลคงที่ | `#category_id` *(ชี้ที่ `<select>` ตัวจริง)* | `CAT01` หรือ `อุปกรณ์สำนักงาน` | เซ็ตค่าผ่าน jQuery และยิง `change` อัตโนมัติ |
+| **`select2_ajax`** | Select2 ที่ค้นหาผ่าน API | `#customer_id` *(ชี้ที่ `<select>` ตัวจริง)* | `CUS-009` | เปิด Dropdown → พิมพ์ค้นหา → รอ API → คลิกเลือก |
+| **`flatpickr`** | ช่องวันที่ Flatpickr | `#start_date` | `2026-12-15` | **แนะนำให้จัด Format เซลล์ใน Excel เป็น Text** |
+| **`upload`** | `<input type="file">` | `#attachment` | `slip.jpg` หรือ `a.pdf, b.jpg` | อ้างอิงชื่อไฟล์ใน **Test Files** |
+| **`check`** | `<input type="checkbox">` | `#agree_terms` | *(เว้นว่าง)* | ติ๊กถูก |
+| **`uncheck`** | `<input type="checkbox">` | `#send_email` | *(เว้นว่าง)* | เอาติ๊กถูกออก |
+| **`wait`** | รอเวลา (มิลลิวินาที) | *(เว้นว่างได้)* | `1000` | ค่าเริ่มต้น `500` ms |
+| **`assert_text`** | ตรวจข้อความ / Toast / Alert | `.swal2-title` *(หรือเว้นว่างเพื่อเช็กทั้งหน้า)* | `บันทึกข้อมูลสำเร็จ` | รอสูงสุด 10 วินาที (ผ่านไฮไลต์สีเขียว) |
+| **`assert_url`** | ตรวจ URL หลัง Redirect | *(เว้นว่างได้)* | `/form/admin/list` | รอสูงสุด 10 วินาทีจน URL มีข้อความที่กำหนด |
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+---
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+## 4. การแก้ไขปัญหาเบื้องต้น (Troubleshooting)
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observer](https://observer.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+* **สแกนฟอร์มแล้วได้ช่องของหน้า Login แทน:** ตรวจสอบว่าได้เลือก **Load Session** ที่ยังไม่หมดอายุ หรือกรอกข้อมูลใน **Auto-Login Before Jump** ครบถ้วนแล้วก่อนกด Scan
+* **วันที่ใน Flatpickr เพี้ยนตอนรัน:** ตรวจสอบในไฟล์ Excel ว่าเซลล์วันที่ไม่ได้ถูก Excel แปลงเป็นรูปแบบ Date อัตโนมัติ ให้ตั้ง Format เซลล์เป็น **Text** (หรือพิมพ์เครื่องหมาย `'` นำหน้า เช่น `'2026-12-15`)
+* **Action `upload` แจ้งว่าไม่พบไฟล์:** ตรวจสอบว่าได้อัปโหลดไฟล์นั้นผ่านปุ่ม **Test Files** แล้ว และสะกดชื่อไฟล์รวมนามสกุลใน Excel ตรงกันทุกตัวอักษร
+* **Session หมดอายุ:** เปิดแถบ **Auto-Login Before Jump** กรอกรหัสผ่านแล้วกด **Preview URL** ใหม่ ระบบจะอัปเดต Session ทับให้อัตโนมัติ

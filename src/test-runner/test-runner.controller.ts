@@ -19,6 +19,7 @@ import type { Response } from 'express';
 import type {} from 'multer';
 import { RunTestDto, ScanFormDto, StopTestDto } from './dto/run-test.dto';
 import {
+  LoginConfig,
   SessionInfo,
   UploadFileInfo,
 } from './interfaces/test-runner.interface';
@@ -35,11 +36,7 @@ export class TestRunnerController {
   runTest(
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() dto: RunTestDto,
-  ): { status: 'started' } {
-    if (!file || !file.buffer || file.buffer.length === 0) {
-      throw new BadRequestException('An Excel (.xlsx) file is required.');
-    }
-
+  ): { status: 'started'; mode: 'test' | 'preview' } {
     const targetUrl = dto.targetUrl?.trim();
     if (!targetUrl) {
       throw new BadRequestException('targetUrl is required.');
@@ -56,6 +53,23 @@ export class TestRunnerController {
       );
     }
 
+    const loginUrl = dto.loginUrl?.trim();
+    if (loginUrl) {
+      try {
+        const parsedLogin = new URL(loginUrl);
+        if (
+          parsedLogin.protocol !== 'http:' &&
+          parsedLogin.protocol !== 'https:'
+        ) {
+          throw new Error('Unsupported protocol');
+        }
+      } catch {
+        throw new BadRequestException(
+          'loginUrl must be a valid http:// or https:// URL.',
+        );
+      }
+    }
+
     const socketId = dto.socketId?.trim();
     if (!socketId) {
       throw new BadRequestException('socketId is required.');
@@ -65,20 +79,37 @@ export class TestRunnerController {
     const slowMo =
       Number.isFinite(parsedSlowMo) && parsedSlowMo > 0 ? parsedSlowMo : 0;
 
+    const fileBuffer =
+      file?.buffer && file.buffer.length > 0 ? file.buffer : undefined;
+    const mode: 'test' | 'preview' = fileBuffer ? 'test' : 'preview';
+
+    const loginConfig: LoginConfig | undefined =
+      loginUrl || dto.username?.trim() || dto.password
+        ? {
+            loginUrl: loginUrl || undefined,
+            username: dto.username?.trim() || undefined,
+            password: dto.password || undefined,
+            usernameSelector: dto.usernameSelector?.trim() || undefined,
+            passwordSelector: dto.passwordSelector?.trim() || undefined,
+            submitSelector: dto.submitSelector?.trim() || undefined,
+          }
+        : undefined;
+
     this.logger.log(
-      `Starting test run for socket ${socketId} against ${targetUrl} (slowMo=${slowMo}ms)`,
+      `Starting ${mode} run for socket ${socketId} against ${targetUrl} (slowMo=${slowMo}ms, autoLogin=${Boolean(loginConfig?.username && loginConfig?.password)})`,
     );
 
     void this.testRunnerService.executeTest(
       targetUrl,
-      file.buffer,
+      fileBuffer,
       socketId,
       slowMo,
       dto.sessionName,
       dto.saveSessionAs,
+      loginConfig,
     );
 
-    return { status: 'started' };
+    return { status: 'started', mode };
   }
 
   @Post('stop')
@@ -169,13 +200,51 @@ export class TestRunnerController {
       );
     }
 
-    this.logger.log(`Scanning form elements at ${targetUrl}`);
+    const loginUrl = dto.loginUrl?.trim();
+    if (loginUrl) {
+      try {
+        const parsedLogin = new URL(loginUrl);
+        if (
+          parsedLogin.protocol !== 'http:' &&
+          parsedLogin.protocol !== 'https:'
+        ) {
+          throw new Error('Unsupported protocol');
+        }
+      } catch {
+        throw new BadRequestException(
+          'loginUrl must be a valid http:// or https:// URL.',
+        );
+      }
+    }
 
-    const excelBuffer = await this.testRunnerService.scanFormToExcel(
-      targetUrl,
-      dto.sessionName,
+    const loginConfig: LoginConfig | undefined =
+      loginUrl || dto.username?.trim() || dto.password
+        ? {
+            loginUrl: loginUrl || undefined,
+            username: dto.username?.trim() || undefined,
+            password: dto.password || undefined,
+            usernameSelector: dto.usernameSelector?.trim() || undefined,
+            passwordSelector: dto.passwordSelector?.trim() || undefined,
+            submitSelector: dto.submitSelector?.trim() || undefined,
+          }
+        : undefined;
+
+    this.logger.log(
+      `Scanning form elements at ${targetUrl} (autoLogin=${Boolean(loginConfig?.username && loginConfig?.password)})`,
     );
 
+    const { buffer, savedSessionName } =
+      await this.testRunnerService.scanFormToExcel(
+        targetUrl,
+        dto.sessionName,
+        loginConfig,
+        dto.saveSessionAs,
+      );
+
+    if (savedSessionName) {
+      res.setHeader('X-PlayLens-Session', savedSessionName);
+      res.setHeader('Access-Control-Expose-Headers', 'X-PlayLens-Session');
+    }
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -184,6 +253,29 @@ export class TestRunnerController {
       'Content-Disposition',
       'attachment; filename="playlens-scanned-template.xlsx"',
     );
-    res.send(excelBuffer);
+    res.send(buffer);
+  }
+
+  @Get('export/:runId')
+  async exportReport(
+    @Param('runId') runId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const safeRunId = (runId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeRunId) {
+      throw new NotFoundException('Run report not found.');
+    }
+
+    const buffer = await this.testRunnerService.exportReportToExcel(safeRunId);
+
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="playlens-report-${safeRunId}.xlsx"`,
+    );
+    res.send(buffer);
   }
 }

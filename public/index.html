@@ -76,6 +76,16 @@
         />
       </div>
 
+      <!-- Preview URL (No Excel Required) -->
+      <button
+        id="btn-preview"
+        type="button"
+        title="Load Target URL in Live Preview without an Excel file to inspect onload state, Network, and Console"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white shadow-sm transition-colors cursor-pointer shrink-0"
+      >
+        <span>Preview URL</span>
+      </button>
+
       <!-- Scan Form to Excel -->
       <button
         id="btn-scan"
@@ -139,6 +149,16 @@
           <span>&#9632;</span>
           <span>Stop</span>
         </button>
+        <button
+          id="btn-export"
+          type="button"
+          disabled
+          title="Download the Pass/Fail report of the last test run"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white shadow-sm transition-colors cursor-pointer"
+        >
+          <span>&#8681;</span>
+          <span id="btn-export-label">Export Report (.xlsx)</span>
+        </button>
       </div>
 
       <!-- Connection Status Badge -->
@@ -193,6 +213,14 @@
           title="Letters, numbers, hyphens, and underscores only"
           class="bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 text-xs text-slate-100 placeholder-slate-500 w-[165px] focus:outline-none focus:border-sky-500 select-text"
         />
+        <button
+          id="btn-reset-ui"
+          type="button"
+          title="Clear remembered inputs (stored in this browser) and reset fields"
+          class="px-2 py-1 rounded-md text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
+        >
+          Reset
+        </button>
       </div>
 
       <!-- Test Files Manager Button -->
@@ -211,6 +239,73 @@
       <!-- Status / Feedback Message -->
       <div id="status-message" class="ml-auto text-xs text-slate-400 truncate max-w-[420px]"></div>
     </div>
+
+    <!-- Row 3: Collapsible Auto-Login Before Jump (Optional) -->
+    <details id="auto-login-details" class="pt-1 border-t border-slate-800/80 group">
+      <summary class="text-[11px] font-medium text-slate-300 hover:text-sky-300 cursor-pointer list-none inline-flex items-center gap-1.5 select-none">
+        <span class="text-[10px] text-slate-400 transition-transform group-open:rotate-90">&#9654;</span>
+        <span>Auto-Login Before Jump (Optional)</span>
+        <span class="text-[10px] text-slate-500 font-normal">— authenticate before Preview, Scan, or Test Cases</span>
+      </summary>
+      <div class="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+        <div class="flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 focus-within:border-sky-500">
+          <label for="loginUrl" class="text-[11px] text-slate-400 mr-2 shrink-0">Login URL</label>
+          <input
+            id="loginUrl"
+            type="text"
+            placeholder="(defaults to Target URL)"
+            class="w-full bg-transparent text-xs text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+          />
+        </div>
+        <div class="flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 focus-within:border-sky-500">
+          <label for="loginUsername" class="text-[11px] text-slate-400 mr-2 shrink-0">Username</label>
+          <input
+            id="loginUsername"
+            type="text"
+            autocomplete="off"
+            placeholder="e.g. admin or EMP001"
+            class="w-full bg-transparent text-xs text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+          />
+        </div>
+        <div class="flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 focus-within:border-sky-500">
+          <label for="loginPassword" class="text-[11px] text-slate-400 mr-2 shrink-0">Password</label>
+          <input
+            id="loginPassword"
+            type="password"
+            autocomplete="off"
+            placeholder="••••••••"
+            class="w-full bg-transparent text-xs text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+          />
+        </div>
+        <div class="flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 focus-within:border-sky-500">
+          <label for="loginUserSel" class="text-[11px] text-slate-400 mr-2 shrink-0">User Selector</label>
+          <input
+            id="loginUserSel"
+            type="text"
+            placeholder="optional (auto-detected)"
+            class="w-full bg-transparent text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+          />
+        </div>
+        <div class="flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 focus-within:border-sky-500">
+          <label for="loginPassSel" class="text-[11px] text-slate-400 mr-2 shrink-0">Pass Selector</label>
+          <input
+            id="loginPassSel"
+            type="text"
+            placeholder="optional (auto-detected)"
+            class="w-full bg-transparent text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+          />
+        </div>
+        <div class="flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 focus-within:border-sky-500">
+          <label for="loginSubmitSel" class="text-[11px] text-slate-400 mr-2 shrink-0">Submit Selector</label>
+          <input
+            id="loginSubmitSel"
+            type="text"
+            placeholder="optional (auto-detected)"
+            class="w-full bg-transparent text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+          />
+        </div>
+      </div>
+    </details>
   </header>
 
   <!-- Main Split Workspace -->
@@ -528,19 +623,33 @@
 
       // ---------- DOM References ----------
       const elTargetUrl = document.getElementById('target-url');
+      const elBtnPreview = document.getElementById('btn-preview');
       const elBtnScan = document.getElementById('btn-scan');
       const elExcelFile = document.getElementById('excel-file');
       const elSlowMo = document.getElementById('slow-mo');
       const elBtnRun = document.getElementById('btn-run');
       const elBtnStop = document.getElementById('btn-stop');
+      const elBtnExport = document.getElementById('btn-export');
+      const elBtnExportLabel = document.getElementById('btn-export-label');
+      const EXPORT_DEFAULT_LABEL = 'Export Report (.xlsx)';
+      let lastRunId = null;
       const elConnBadge = document.getElementById('connection-badge');
       const elConnDot = document.getElementById('connection-dot');
       const elConnText = document.getElementById('connection-text');
+
+      const elLoginUrl = document.getElementById('loginUrl');
+      const elLoginUsername = document.getElementById('loginUsername');
+      const elLoginPassword = document.getElementById('loginPassword');
+      const elLoginUserSel = document.getElementById('loginUserSel');
+      const elLoginPassSel = document.getElementById('loginPassSel');
+      const elLoginSubmitSel = document.getElementById('loginSubmitSel');
 
       const elSessionSelect = document.getElementById('session-select');
       const elBtnRefreshSessions = document.getElementById('btn-refresh-sessions');
       const elBtnDeleteSession = document.getElementById('btn-delete-session');
       const elSaveSessionAs = document.getElementById('save-session-as');
+      const elBtnResetUi = document.getElementById('btn-reset-ui');
+      const elAutoLoginDetails = document.getElementById('auto-login-details');
       const elStatusMessage = document.getElementById('status-message');
 
       const elCaseBannerDot = document.getElementById('case-banner-dot');
@@ -620,6 +729,7 @@
       function setRunningUI(running) {
         state.isRunning = running;
         elBtnRun.disabled = running || !socket.connected;
+        elBtnPreview.disabled = running || !socket.connected;
         elBtnStop.disabled = !running;
       }
 
@@ -743,6 +853,8 @@
             return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-700/70 text-slate-300 border border-slate-600/50">SKIP</span>';
           case 'stopped':
             return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">STOPPED</span>';
+          case 'info':
+            return '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">INFO</span>';
           default:
             return `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300">${escapeHtml(status)}</span>`;
         }
@@ -1110,6 +1222,107 @@
         elBtnDeleteSession.disabled = !elSessionSelect.value;
       });
 
+      // ---------- UI State Persistence (localStorage) ----------
+      // SECURITY: loginPassword is intentionally NOT persisted.
+      const UI_STATE_KEY = 'playlens_ui_state';
+      const PERSISTED_FIELDS = {
+        targetUrl: elTargetUrl,
+        slowMo: elSlowMo,
+        sessionSelect: elSessionSelect,
+        saveSessionAs: elSaveSessionAs,
+        loginUrl: elLoginUrl,
+        loginUsername: elLoginUsername,
+        loginUserSel: elLoginUserSel,
+        loginPassSel: elLoginPassSel,
+        loginSubmitSel: elLoginSubmitSel,
+      };
+      let uiStateRestoring = false;
+
+      function readUiState() {
+        try {
+          const raw = window.localStorage.getItem(UI_STATE_KEY);
+          const parsed = raw ? JSON.parse(raw) : null;
+          return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch {
+          return {};
+        }
+      }
+
+      function saveUiState() {
+        if (uiStateRestoring) return;
+        const data = { autoLoginOpen: Boolean(elAutoLoginDetails && elAutoLoginDetails.open) };
+        for (const [key, el] of Object.entries(PERSISTED_FIELDS)) {
+          if (el) data[key] = el.value;
+        }
+        try {
+          window.localStorage.setItem(UI_STATE_KEY, JSON.stringify(data));
+        } catch {
+          // Storage may be unavailable (private mode / quota); ignore.
+        }
+      }
+
+      /** Restore text/select inputs (except sessionSelect, which depends on loadSessions()). */
+      function restoreUiState() {
+        const data = readUiState();
+        uiStateRestoring = true;
+        try {
+          for (const [key, el] of Object.entries(PERSISTED_FIELDS)) {
+            if (!el || key === 'sessionSelect') continue;
+            if (typeof data[key] !== 'string') continue;
+            if (el.tagName === 'SELECT') {
+              if (Array.from(el.options).some((o) => o.value === data[key])) {
+                el.value = data[key];
+              }
+            } else {
+              el.value = data[key];
+            }
+          }
+          if (elAutoLoginDetails && typeof data.autoLoginOpen === 'boolean') {
+            elAutoLoginDetails.open = data.autoLoginOpen;
+          }
+        } finally {
+          uiStateRestoring = false;
+        }
+        return data;
+      }
+
+      /** Refresh the session list and select (and persist) the given session name. */
+      async function selectSavedSession(sessionName) {
+        if (!sessionName) return;
+        await loadSessions(sessionName);
+        if (elSessionSelect.value === sessionName) {
+          saveUiState();
+        }
+      }
+
+      for (const el of Object.values(PERSISTED_FIELDS)) {
+        if (!el) continue;
+        el.addEventListener('input', saveUiState);
+        el.addEventListener('change', saveUiState);
+      }
+      if (elAutoLoginDetails) {
+        elAutoLoginDetails.addEventListener('toggle', saveUiState);
+      }
+
+      elBtnResetUi.addEventListener('click', () => {
+        if (!window.confirm('Clear remembered inputs and reset all fields?')) return;
+        try {
+          window.localStorage.removeItem(UI_STATE_KEY);
+        } catch {
+          // ignore
+        }
+        uiStateRestoring = true;
+        for (const el of Object.values(PERSISTED_FIELDS)) {
+          if (!el) continue;
+          el.value = el.tagName === 'SELECT' ? (el.options[0] ? el.options[0].value : '') : '';
+        }
+        elLoginPassword.value = '';
+        if (elAutoLoginDetails) elAutoLoginDetails.open = false;
+        uiStateRestoring = false;
+        elBtnDeleteSession.disabled = !elSessionSelect.value;
+        setStatusMessage('UI inputs reset.', 'info');
+      });
+
       elBtnRefreshSessions.addEventListener('click', () => {
         void loadSessions();
       });
@@ -1129,6 +1342,7 @@
           }
           setStatusMessage(`Deleted session "${name}".`, 'success');
           await loadSessions('');
+          saveUiState();
         } catch (err) {
           setStatusMessage(`Failed to delete session: ${err.message}`, 'error');
         }
@@ -1142,11 +1356,13 @@
         updateConnectionBadge('connected', `Connected (${socket.id.slice(0, 6)})`);
         elConnBadge.title = `Socket ID: ${socket.id}`;
         elBtnRun.disabled = state.isRunning;
+        elBtnPreview.disabled = state.isRunning;
       });
 
       socket.on('disconnect', (reason) => {
         updateConnectionBadge('disconnected', `Disconnected (${reason})`);
         elBtnRun.disabled = true;
+        elBtnPreview.disabled = true;
         if (state.isRunning) {
           setRunningUI(false);
           updateCaseBanner('Connection lost — test stopped', 'stopped');
@@ -1224,7 +1440,10 @@
           } else if (failedCases > 0) {
             updateCaseBanner(`Finished with ${failedCases} failed case(s)`, 'failed');
             setStatusMessage(`Finished with ${failedCases} failed case(s).`, 'error');
-          } else if (state.cases.size > 0) {
+          } else if (msg.toLowerCase().includes('preview')) {
+            updateCaseBanner(msg, 'passed');
+            setStatusMessage(msg, 'success');
+          } else if (state.cases.size > 0 && !(state.cases.size === 1 && state.cases.has('GENERAL'))) {
             updateCaseBanner(`All ${state.cases.size} test case(s) passed`, 'passed');
             setStatusMessage(msg, 'success');
           } else {
@@ -1235,7 +1454,7 @@
           if (state.pendingSaveSessionAs && !isStopped) {
             const savedName = state.pendingSaveSessionAs;
             state.pendingSaveSessionAs = '';
-            void loadSessions(savedName);
+            void selectSavedSession(savedName);
             setStatusMessage(`Test finished. Session "${savedName}" saved.`, 'success');
           } else {
             state.pendingSaveSessionAs = '';
@@ -1260,10 +1479,29 @@
         upsertStepRow(payload);
       });
 
+      // Session auto-saved after successful login (or via Save Session As)
+      socket.on('session:saved', async (payload) => {
+        const sessionName = payload && typeof payload.sessionName === 'string' ? payload.sessionName : '';
+        if (!sessionName || !/^[a-zA-Z0-9_-]+$/.test(sessionName)) return;
+        await selectSavedSession(sessionName);
+        setStatusMessage(`Session "${sessionName}" saved and selected.`, 'success');
+      });
+
       // Network Event
       socket.on('inspect:network', (payload) => {
         if (!payload) return;
         appendNetworkItem(payload);
+      });
+
+      // Run Report ready for export (Test Mode only)
+      socket.on('run:complete', (payload) => {
+        if (!payload || typeof payload.runId !== 'string') return;
+        if (!/^[a-zA-Z0-9_-]+$/.test(payload.runId)) return;
+        const total = Number(payload.total) || 0;
+        const passed = Number(payload.passed) || 0;
+        lastRunId = payload.runId;
+        elBtnExport.disabled = false;
+        elBtnExportLabel.textContent = `Export Report (${passed}/${total} Pass)`;
       });
 
       // Console Event
@@ -1272,10 +1510,70 @@
         appendConsoleItem(payload);
       });
 
-      // ---------- Run & Stop Handlers ----------
-      elBtnRun.addEventListener('click', async () => {
+      // ---------- Auto-Login FormData Helper ----------
+      function appendLoginFields(formData) {
+        const loginUrl = elLoginUrl.value.trim();
+        const username = elLoginUsername.value.trim();
+        const password = elLoginPassword.value;
+        const usernameSelector = elLoginUserSel.value.trim();
+        const passwordSelector = elLoginPassSel.value.trim();
+        const submitSelector = elLoginSubmitSel.value.trim();
+
+        if (loginUrl) formData.append('loginUrl', loginUrl);
+        if (username) formData.append('username', username);
+        if (password) formData.append('password', password);
+        if (usernameSelector) formData.append('usernameSelector', usernameSelector);
+        if (passwordSelector) formData.append('passwordSelector', passwordSelector);
+        if (submitSelector) formData.append('submitSelector', submitSelector);
+      }
+
+      // ---------- Export Report ----------
+      function resetExportButton() {
+        lastRunId = null;
+        elBtnExport.disabled = true;
+        elBtnExportLabel.textContent = EXPORT_DEFAULT_LABEL;
+      }
+
+      async function exportReport() {
+        if (!lastRunId) {
+          setStatusMessage('No completed test run to export yet.', 'warning');
+          return;
+        }
+        const runId = lastRunId;
+        elBtnExport.disabled = true;
+        setStatusMessage('Generating test execution report...', 'info');
+
+        try {
+          const res = await fetch(`./api/test-runner/export/${encodeURIComponent(runId)}`);
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.message || `HTTP ${res.status}`);
+          }
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `playlens-report-${runId}.xlsx`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          setStatusMessage('Test execution report downloaded.', 'success');
+        } catch (err) {
+          setStatusMessage(`Export failed: ${err.message}`, 'error');
+        } finally {
+          // Re-enable only if no new run has reset the export state meanwhile.
+          if (lastRunId === runId) elBtnExport.disabled = false;
+        }
+      }
+
+      elBtnExport.addEventListener('click', () => {
+        void exportReport();
+      });
+
+      // ---------- Preview URL, Run & Stop Handlers ----------
+      async function previewUrl() {
         const targetUrl = elTargetUrl.value.trim();
-        const file = elExcelFile.files && elExcelFile.files[0];
         const saveSessionAs = elSaveSessionAs.value.trim();
         const sessionName = elSessionSelect.value.trim();
 
@@ -1288,9 +1586,66 @@
           elTargetUrl.focus();
           return;
         }
+        if (saveSessionAs && !/^[a-zA-Z0-9_-]+$/.test(saveSessionAs)) {
+          setStatusMessage('Save Session As may only contain letters, numbers, hyphens, and underscores.', 'error');
+          elSaveSessionAs.focus();
+          return;
+        }
+
+        clearWorkspace();
+        resetExportButton();
+        setRunningUI(true);
+        state.pendingSaveSessionAs = saveSessionAs;
+        updateCaseBanner('Launching browser for Preview Mode...', 'running');
+        setStatusMessage('Starting Preview Mode...', 'info');
+
+        const formData = new FormData();
+        formData.append('targetUrl', targetUrl);
+        formData.append('socketId', socket.id);
+        formData.append('slowMo', elSlowMo.value);
+        if (sessionName) formData.append('sessionName', sessionName);
+        if (saveSessionAs) formData.append('saveSessionAs', saveSessionAs);
+        appendLoginFields(formData);
+
+        try {
+          const res = await fetch('./api/test-runner/run', {
+            method: 'POST',
+            body: formData,
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const errMsg = Array.isArray(errData.message)
+              ? errData.message.join(', ')
+              : (errData.message || `HTTP ${res.status}`);
+            throw new Error(errMsg);
+          }
+        } catch (err) {
+          setRunningUI(false);
+          state.pendingSaveSessionAs = '';
+          updateCaseBanner('Failed to start preview', 'failed');
+          appendGlobalStepAlert(`Preview failed: ${err.message}`, 'error');
+          setStatusMessage(`Preview failed: ${err.message}`, 'error');
+        }
+      }
+
+      async function startTest() {
+        const file = elExcelFile.files && elExcelFile.files[0];
         if (!file) {
-          setStatusMessage('Please select an Excel (.xlsx) file.', 'error');
-          elExcelFile.focus();
+          await previewUrl();
+          return;
+        }
+
+        const targetUrl = elTargetUrl.value.trim();
+        const saveSessionAs = elSaveSessionAs.value.trim();
+        const sessionName = elSessionSelect.value.trim();
+
+        if (!socket.connected || !socket.id) {
+          setStatusMessage('Not connected to server WebSocket.', 'error');
+          return;
+        }
+        if (!targetUrl) {
+          setStatusMessage('Please enter a Target URL.', 'error');
+          elTargetUrl.focus();
           return;
         }
         if (saveSessionAs && !/^[a-zA-Z0-9_-]+$/.test(saveSessionAs)) {
@@ -1300,6 +1655,7 @@
         }
 
         clearWorkspace();
+        resetExportButton();
         setRunningUI(true);
         state.pendingSaveSessionAs = saveSessionAs;
         updateCaseBanner('Launching browser and parsing Excel...', 'running');
@@ -1312,6 +1668,7 @@
         formData.append('slowMo', elSlowMo.value);
         if (sessionName) formData.append('sessionName', sessionName);
         if (saveSessionAs) formData.append('saveSessionAs', saveSessionAs);
+        appendLoginFields(formData);
 
         try {
           const res = await fetch('./api/test-runner/run', {
@@ -1332,6 +1689,14 @@
           appendGlobalStepAlert(`Start failed: ${err.message}`, 'error');
           setStatusMessage(`Start failed: ${err.message}`, 'error');
         }
+      }
+
+      elBtnPreview.addEventListener('click', () => {
+        void previewUrl();
+      });
+
+      elBtnRun.addEventListener('click', () => {
+        void startTest();
       });
 
       elBtnStop.addEventListener('click', async () => {
@@ -1358,10 +1723,22 @@
       async function scanForm() {
         const targetUrl = elTargetUrl.value.trim();
         const sessionName = elSessionSelect.value.trim();
+        const saveSessionAs = elSaveSessionAs.value.trim();
+        const loginUrl = elLoginUrl.value.trim();
+        const username = elLoginUsername.value.trim();
+        const password = elLoginPassword.value;
+        const usernameSelector = elLoginUserSel.value.trim();
+        const passwordSelector = elLoginPassSel.value.trim();
+        const submitSelector = elLoginSubmitSel.value.trim();
 
         if (!targetUrl) {
           setStatusMessage('Please enter a Target URL before scanning.', 'error');
           elTargetUrl.focus();
+          return;
+        }
+        if (saveSessionAs && !/^[a-zA-Z0-9_-]+$/.test(saveSessionAs)) {
+          setStatusMessage('Save Session As may only contain letters, numbers, hyphens, and underscores.', 'error');
+          elSaveSessionAs.focus();
           return;
         }
 
@@ -1372,9 +1749,14 @@
 
         try {
           const payload = { targetUrl };
-          if (sessionName) {
-            payload.sessionName = sessionName;
-          }
+          if (sessionName) payload.sessionName = sessionName;
+          if (saveSessionAs) payload.saveSessionAs = saveSessionAs;
+          if (loginUrl) payload.loginUrl = loginUrl;
+          if (username) payload.username = username;
+          if (password) payload.password = password;
+          if (usernameSelector) payload.usernameSelector = usernameSelector;
+          if (passwordSelector) payload.passwordSelector = passwordSelector;
+          if (submitSelector) payload.submitSelector = submitSelector;
 
           const res = await fetch('./api/test-runner/scan', {
             method: 'POST',
@@ -1400,7 +1782,19 @@
           link.remove();
           URL.revokeObjectURL(downloadUrl);
 
-          setStatusMessage('Scanned form template downloaded (playlens-scanned-template.xlsx).', 'success');
+          const savedSession = res.headers.get('X-PlayLens-Session');
+          if (savedSession && /^[a-zA-Z0-9_-]+$/.test(savedSession)) {
+            await selectSavedSession(savedSession);
+          } else if (saveSessionAs) {
+            await loadSessions(saveSessionAs);
+          }
+
+          setStatusMessage(
+            savedSession
+              ? `Scanned template downloaded. Session "${savedSession}" saved and selected.`
+              : 'Scanned form template downloaded (playlens-scanned-template.xlsx).',
+            'success',
+          );
         } catch (err) {
           const msg = `Scan failed: ${err.message}`;
           setStatusMessage(msg, 'error');
@@ -1605,7 +1999,13 @@
       });
 
       // ---------- Initial Load ----------
-      void loadSessions();
+      // Restore inputs first, then load sessions, then restore the session selection.
+      async function initUiState() {
+        const restored = restoreUiState();
+        const savedSession = typeof restored.sessionSelect === 'string' ? restored.sessionSelect : '';
+        await loadSessions(savedSession);
+      }
+      void initUiState();
       void loadTestFiles(false);
     })();
   </script>
