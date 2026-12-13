@@ -229,8 +229,11 @@ export class TestRunnerController {
           }
         : undefined;
 
+    const preScanClickSelector = dto.preScanClickSelector?.trim() || undefined;
+    const scopeSelector = dto.scopeSelector?.trim() || undefined;
+
     this.logger.log(
-      `Scanning form elements at ${targetUrl} (autoLogin=${Boolean(loginConfig?.username && loginConfig?.password)})`,
+      `Scanning form elements at ${targetUrl} (autoLogin=${Boolean(loginConfig?.username && loginConfig?.password)}, preScanClick=${Boolean(preScanClickSelector)}, scope=${scopeSelector ?? 'full-page'})`,
     );
 
     const { buffer, savedSessionName } =
@@ -239,6 +242,8 @@ export class TestRunnerController {
         dto.sessionName,
         loginConfig,
         dto.saveSessionAs,
+        preScanClickSelector,
+        scopeSelector,
       );
 
     if (savedSessionName) {

@@ -26,4 +26,6 @@ export class ScanFormDto {
   usernameSelector?: string;
   passwordSelector?: string;
   submitSelector?: string;
+  preScanClickSelector?: string;
+  scopeSelector?: string;
 }

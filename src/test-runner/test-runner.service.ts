@@ -1920,6 +1920,8 @@ export class TestRunnerService {
     sessionName?: string,
     loginConfig?: LoginConfig,
     saveSessionAs?: string,
+    preScanClickSelector?: string,
+    scopeSelector?: string,
   ): Promise<{ buffer: Buffer; savedSessionName?: string }> {
     let loadSessionPath: string | undefined;
     if (sessionName?.trim()) {
@@ -1978,11 +1980,86 @@ export class TestRunnerService {
         });
       }
 
-      await page.waitForTimeout(500);
+      const trimmedPreScanClick = preScanClickSelector?.trim() || '';
+      const trimmedScope = scopeSelector?.trim() || '';
 
-      // สแกน Element ฟอร์มทั้งหมดบนหน้าเว็บ
-      const scannedSteps = await page.evaluate(() => {
-        const elements = document.querySelectorAll<HTMLElement>(
+      if (trimmedPreScanClick) {
+        this.logger.log(`Pre-scan clicking: ${trimmedPreScanClick}`);
+        try {
+          await page
+            .locator(trimmedPreScanClick)
+            .first()
+            .click({ timeout: 10000 });
+        } catch (error: unknown) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          throw new BadRequestException(
+            `ไม่สามารถคลิก Pre-Scan Click Selector (${trimmedPreScanClick}) ได้: ${message}`,
+          );
+        }
+
+        await page
+          .waitForLoadState('networkidle', { timeout: 5000 })
+          .catch(() => {});
+
+        if (trimmedScope) {
+          try {
+            await page
+              .locator(trimmedScope)
+              .first()
+              .waitFor({ state: 'visible', timeout: 10000 });
+          } catch {
+            throw new BadRequestException(
+              `ไม่พบ Scope Selector หรือยังไม่แสดงผล: ${trimmedScope}`,
+            );
+          }
+        }
+
+        await page.waitForTimeout(500);
+      } else if (trimmedScope) {
+        await page
+          .locator(trimmedScope)
+          .first()
+          .waitFor({ state: 'attached', timeout: 5000 })
+          .catch(() => {});
+        await page.waitForTimeout(500);
+      } else {
+        await page.waitForTimeout(500);
+      }
+
+      // สแกน Element ฟอร์มทั้งหมดบนหน้าเว็บ (หรือจำกัดเฉพาะใน Scope Selector)
+      const scanResult = await page.evaluate((scopeSel: string | null) => {
+        let root: ParentNode | null = document;
+        if (scopeSel) {
+          try {
+            root = document.querySelector(scopeSel);
+          } catch {
+            return {
+              error: `Scope Selector ไม่ถูกต้อง: ${scopeSel}`,
+              fields: [] as Array<{
+                field_key: string;
+                selector: string;
+                action: string;
+                default_value: string;
+                description: string;
+              }>,
+            };
+          }
+          if (!root) {
+            return {
+              error: `ไม่พบ Scope Selector: ${scopeSel}`,
+              fields: [] as Array<{
+                field_key: string;
+                selector: string;
+                action: string;
+                default_value: string;
+                description: string;
+              }>,
+            };
+          }
+        }
+
+        const elements = root.querySelectorAll<HTMLElement>(
           'input:not([type="hidden"]):not([disabled]), input.flatpickr-input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button[type="submit"]:not([disabled]), input[type="submit"]:not([disabled])',
         );
 
@@ -2091,8 +2168,14 @@ export class TestRunnerService {
           });
         });
 
-        return results;
-      });
+        return { error: null as string | null, fields: results };
+      }, trimmedScope || null);
+
+      if (scanResult.error) {
+        throw new BadRequestException(scanResult.error);
+      }
+
+      const scannedSteps = scanResult.fields;
 
       // สร้างไฟล์ Excel 2 Sheets (Steps + TestCases)
       const workbook = new ExcelJS.Workbook();
@@ -2106,6 +2189,24 @@ export class TestRunnerService {
         { header: 'default_value', key: 'default_value', width: 20 },
         { header: 'description', key: 'description', width: 30 },
       ];
+
+      if (trimmedPreScanClick) {
+        stepsSheet.addRow({
+          field_key: '',
+          selector: trimmedPreScanClick,
+          action: 'click',
+          default_value: '',
+          description: 'Pre-Scan: เปิด Modal / แสดงฟอร์ม',
+        });
+        stepsSheet.addRow({
+          field_key: '',
+          selector: '',
+          action: 'wait',
+          default_value: '500',
+          description: 'รอ Modal และ Widget โหลดเสร็จ',
+        });
+      }
+
       scannedSteps.forEach((step) => stepsSheet.addRow(step));
 
       // --- Sheet 2: TestCases ---

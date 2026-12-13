@@ -306,6 +306,35 @@
         </div>
       </div>
     </details>
+
+    <!-- Row 4: Collapsible Scan Modal / Scope Options (Optional) -->
+    <details id="scan-modal-details" class="pt-1 border-t border-slate-800/80 group">
+      <summary class="text-[11px] font-medium text-slate-300 hover:text-sky-300 cursor-pointer list-none inline-flex items-center gap-1.5 select-none">
+        <span class="text-[10px] text-slate-400 transition-transform group-open:rotate-90">&#9654;</span>
+        <span>Scan Modal / Scope Options (Optional)</span>
+        <span class="text-[10px] text-slate-500 font-normal">— click a trigger button or limit Scan Form to a modal/container</span>
+      </summary>
+      <div class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div class="flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 focus-within:border-sky-500">
+          <label for="preScanClickSelector" class="text-[11px] text-slate-400 mr-2 shrink-0">Pre-Scan Click</label>
+          <input
+            id="preScanClickSelector"
+            type="text"
+            placeholder='Pre-Scan Click Selector (เช่น #btn-add-row, button:has-text("เพิ่ม"))'
+            class="w-full bg-transparent text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+          />
+        </div>
+        <div class="flex items-center bg-slate-950 border border-slate-700/80 rounded-md px-2.5 py-1 focus-within:border-sky-500">
+          <label for="scopeSelector" class="text-[11px] text-slate-400 mr-2 shrink-0">Scope Selector</label>
+          <input
+            id="scopeSelector"
+            type="text"
+            placeholder="Scope Selector (เช่น .modal.show, #myModal)"
+            class="w-full bg-transparent text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none select-text"
+          />
+        </div>
+      </div>
+    </details>
   </header>
 
   <!-- Main Split Workspace -->
@@ -650,6 +679,9 @@
       const elSaveSessionAs = document.getElementById('save-session-as');
       const elBtnResetUi = document.getElementById('btn-reset-ui');
       const elAutoLoginDetails = document.getElementById('auto-login-details');
+      const elScanModalDetails = document.getElementById('scan-modal-details');
+      const elPreScanClickSelector = document.getElementById('preScanClickSelector');
+      const elScopeSelector = document.getElementById('scopeSelector');
       const elStatusMessage = document.getElementById('status-message');
 
       const elCaseBannerDot = document.getElementById('case-banner-dot');
@@ -1235,6 +1267,8 @@
         loginUserSel: elLoginUserSel,
         loginPassSel: elLoginPassSel,
         loginSubmitSel: elLoginSubmitSel,
+        preScanClickSelector: elPreScanClickSelector,
+        scopeSelector: elScopeSelector,
       };
       let uiStateRestoring = false;
 
@@ -1250,7 +1284,10 @@
 
       function saveUiState() {
         if (uiStateRestoring) return;
-        const data = { autoLoginOpen: Boolean(elAutoLoginDetails && elAutoLoginDetails.open) };
+        const data = {
+          autoLoginOpen: Boolean(elAutoLoginDetails && elAutoLoginDetails.open),
+          scanModalOpen: Boolean(elScanModalDetails && elScanModalDetails.open),
+        };
         for (const [key, el] of Object.entries(PERSISTED_FIELDS)) {
           if (el) data[key] = el.value;
         }
@@ -1280,6 +1317,9 @@
           if (elAutoLoginDetails && typeof data.autoLoginOpen === 'boolean') {
             elAutoLoginDetails.open = data.autoLoginOpen;
           }
+          if (elScanModalDetails && typeof data.scanModalOpen === 'boolean') {
+            elScanModalDetails.open = data.scanModalOpen;
+          }
         } finally {
           uiStateRestoring = false;
         }
@@ -1303,6 +1343,9 @@
       if (elAutoLoginDetails) {
         elAutoLoginDetails.addEventListener('toggle', saveUiState);
       }
+      if (elScanModalDetails) {
+        elScanModalDetails.addEventListener('toggle', saveUiState);
+      }
 
       elBtnResetUi.addEventListener('click', () => {
         if (!window.confirm('Clear remembered inputs and reset all fields?')) return;
@@ -1318,6 +1361,7 @@
         }
         elLoginPassword.value = '';
         if (elAutoLoginDetails) elAutoLoginDetails.open = false;
+        if (elScanModalDetails) elScanModalDetails.open = false;
         uiStateRestoring = false;
         elBtnDeleteSession.disabled = !elSessionSelect.value;
         setStatusMessage('UI inputs reset.', 'info');
@@ -1730,6 +1774,8 @@
         const usernameSelector = elLoginUserSel.value.trim();
         const passwordSelector = elLoginPassSel.value.trim();
         const submitSelector = elLoginSubmitSel.value.trim();
+        const preScanClickSelector = elPreScanClickSelector.value.trim();
+        const scopeSelector = elScopeSelector.value.trim();
 
         if (!targetUrl) {
           setStatusMessage('Please enter a Target URL before scanning.', 'error');
@@ -1757,6 +1803,8 @@
           if (usernameSelector) payload.usernameSelector = usernameSelector;
           if (passwordSelector) payload.passwordSelector = passwordSelector;
           if (submitSelector) payload.submitSelector = submitSelector;
+          if (preScanClickSelector) payload.preScanClickSelector = preScanClickSelector;
+          if (scopeSelector) payload.scopeSelector = scopeSelector;
 
           const res = await fetch('./api/test-runner/scan', {
             method: 'POST',
